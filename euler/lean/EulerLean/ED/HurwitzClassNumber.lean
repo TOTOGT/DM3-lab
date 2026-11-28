@@ -136,7 +136,7 @@ theorem frac_right_principal (I : Set (Quaternion ℚ)) (hI : FracRIdeal I) (hne
   have hc' : (c : Quaternion ℚ) ≠ 0 := by
     intro h
     apply hc
-    have h1 := congrArg Quaternion.re h
+    have h1 := congrArg (fun q : Quaternion ℚ => q.re) h
     simpa using h1
   let J : Set (Quaternion ℚ) := {z | ∃ x ∈ I, z = (c : Quaternion ℚ) * x}
   have hJ : RIdeal J :=
