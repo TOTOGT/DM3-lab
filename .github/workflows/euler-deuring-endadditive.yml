@@ -1,0 +1,21 @@
+name: Euler Deuring end additive (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringEndAdditive.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-endadditive.yml
+permissions:
+  contents: read
+jobs:
+  deuringendadditive:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringEndAdditive DeuringEndAdditive.I_ne_J DeuringEndAdditive.two_C_eq_negS
