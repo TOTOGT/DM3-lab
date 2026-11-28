@@ -134,9 +134,10 @@ theorem frac_right_principal (I : Set (Quaternion ℚ)) (hI : FracRIdeal I) (hne
     ∃ g ∈ I, g ≠ 0 ∧ I = {x | ∃ y, QH y ∧ x = g * y} := by
   obtain ⟨c, hc, hcI⟩ := hI.denom
   have hc' : (c : Quaternion ℚ) ≠ 0 := by
-    first
-    | exact_mod_cast hc
-    | (intro h; exact hc (Quaternion.coe_injective (by simpa using h)))
+    intro h
+    apply hc
+    have h1 := congrArg Quaternion.re h
+    simpa using h1
   let J : Set (Quaternion ℚ) := {z | ∃ x ∈ I, z = (c : Quaternion ℚ) * x}
   have hJ : RIdeal J :=
     { all_H := fun z hz => by
