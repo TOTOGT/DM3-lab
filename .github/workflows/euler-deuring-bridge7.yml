@@ -1,0 +1,23 @@
+name: Euler Deuring vertex bridge p=7 (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringVertexBridge7.lean
+      - euler/lean/EulerLean/ED/DeuringConjugacy7.lean
+      - euler/lean/EulerLean/ED/EDc7.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-bridge7.yml
+permissions:
+  contents: read
+jobs:
+  deuringbridge7:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringVertexBridge7 DeuringVertexBridge7.B_mul_inv DeuringVertexBridge7.inv2 DeuringVertexBridge7.red_ofZ DeuringVertexBridge7.red_toHur DeuringVertexBridge7.matE_conj DeuringVertexBridge7.matE_mul DeuringVertexBridge7.conj_rho DeuringVertexBridge7.GamE_eq DeuringVertexBridge7.mem_GamE_conj DeuringVertexBridge7.card_GamE DeuringVertexBridge7.eY DeuringVertexBridge7.eY_mk DeuringVertexBridge7.eY_rightmul DeuringVertexBridge7.card_Y_eq
