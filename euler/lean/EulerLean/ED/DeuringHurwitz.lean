@@ -1,12 +1,12 @@
 import Mathlib
 import DeuringAut
-import Stage73e
+import StageA4o
 
 /-!
 # DeuringHurwitz.lean   (UNTESTED when written: CI is the only compiler)
 
 Explicit isomorphism between `DeuringAut.AutE` (the 24 admissible `(u,s,t)` over F4, composed by `comp`)
-and the Hurwitz unit group `{x : Quaternion ℚ | QH x ∧ normSq x = 1}` of `Stage73e`.
+and the Hurwitz unit group `{x : Quaternion ℚ | QH x ∧ normSq x = 1}` of `StageA4o` (the cumulative file whose `Section71d.QH` and `Section73e.units_QH_count` are identical to `Stage73e`'s; imported instead so this module can be imported together with `EDc7`).
 
 ## Content
 * Targets A/B: `Zel, Iel, Jel, Kel, Cel : AutE`, with `I² = J² = K² = Z`, `IJ = K`, `JK = I`, `KI = J`,
