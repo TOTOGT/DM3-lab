@@ -142,7 +142,7 @@ theorem GamE_eq :
       ((SectionA3a2.mem_iff _).1 u.2)
     have hu : u = hurU g := Subtype.ext (Units.ext hg.symm)
     subst hu
-    exact ⟨g, conj_rho g⟩
+    exact ⟨g, (conj_rho g).symm⟩
 
 theorem mem_GamE_conj (g : SectionA2.PGL2 7) :
     EDc7.conjP 7 Bu g ∈ GamE ↔ g ∈ SectionA3b.Gam 7 h2_7 2 3 hxy_7 := by
