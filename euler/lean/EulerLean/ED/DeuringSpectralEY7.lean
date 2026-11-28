@@ -23,6 +23,7 @@ transported operator uses the conjugated multipliers `conjP B (rhoT x)` (see `De
 
 open DeuringVertexBridge7 DeuringSpectral7
 open SectionA4l SectionA4m SectionA4m2 SectionA4n SectionA4o
+open Classical
 
 namespace DeuringSpectralEY7
 
