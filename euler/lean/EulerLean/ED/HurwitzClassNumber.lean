@@ -137,7 +137,11 @@ theorem frac_right_principal (I : Set (Quaternion ℚ)) (hI : FracRIdeal I) (hne
     intro h
     apply hc
     have h1 := congrArg (fun q : Quaternion ℚ => q.re) h
-    simpa using h1
+    first
+    | exact h1
+    | (simp at h1; exact h1.trans rfl)
+    | simpa using h1
+    | (simp at h1; exact h1)
   let J : Set (Quaternion ℚ) := {z | ∃ x ∈ I, z = (c : Quaternion ℚ) * x}
   have hJ : RIdeal J :=
     { all_H := fun z hz => by
