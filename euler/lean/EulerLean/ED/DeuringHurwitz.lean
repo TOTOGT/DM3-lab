@@ -163,16 +163,13 @@ def toHur : AutE →* Quaternion ℚ where
   map_one' := toHur_one
   map_mul' := toHur_mul
 
-theorem toHur_injective : Function.Injective toHur := by
-  intro a b h
-  apply Zc_inj
-  have h' : ofZ (Zc a) = ofZ (Zc b) := h
-  obtain ⟨a0, a1, a2, a3⟩ := Zc a
-  obtain ⟨b0, b1, b2, b3⟩ := Zc b
-  have e0 := congrArg (fun q : Quaternion ℚ => q.re) h'
-  have e1 := congrArg (fun q : Quaternion ℚ => q.imI) h'
-  have e2 := congrArg (fun q : Quaternion ℚ => q.imJ) h'
-  have e3 := congrArg (fun q : Quaternion ℚ => q.imK) h'
+theorem ofZ_inj (x y : D4) (h : ofZ x = ofZ y) : x = y := by
+  obtain ⟨a0, a1, a2, a3⟩ := x
+  obtain ⟨b0, b1, b2, b3⟩ := y
+  have e0 := congrArg (fun q : Quaternion ℚ => q.re) h
+  have e1 := congrArg (fun q : Quaternion ℚ => q.imI) h
+  have e2 := congrArg (fun q : Quaternion ℚ => q.imJ) h
+  have e3 := congrArg (fun q : Quaternion ℚ => q.imK) h
   simp only [ofZ] at e0 e1 e2 e3
   have f0 : (a0 : ℚ) = b0 := by linarith
   have f1 : (a1 : ℚ) = b1 := by linarith
@@ -180,6 +177,10 @@ theorem toHur_injective : Function.Injective toHur := by
   have f3 : (a3 : ℚ) = b3 := by linarith
   simp only [Prod.mk.injEq]
   exact ⟨by exact_mod_cast f0, by exact_mod_cast f1, by exact_mod_cast f2, by exact_mod_cast f3⟩
+
+theorem toHur_injective : Function.Injective toHur := by
+  intro a b h
+  exact Zc_inj a b (ofZ_inj _ _ h)
 
 /-- Every image is a Hurwitz point. -/
 theorem H_of_par (z0 z1 z2 z3 : ℤ)
