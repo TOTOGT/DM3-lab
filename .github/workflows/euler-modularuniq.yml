@@ -1,0 +1,21 @@
+name: Euler ModularUniq (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ModularUniq.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-modularuniq.yml
+permissions:
+  contents: read
+jobs:
+  modularuniq:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        ModularUniq ModularUniq.sub_const ModularUniq.eq_of_eq_at
