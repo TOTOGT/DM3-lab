@@ -18,4 +18,4 @@ jobs:
     uses: ./.github/workflows/euler-proof-cache.yml
     with:
       targets: |
-        DeuringTrace DeuringTrace.L_add DeuringTrace.L_zero DeuringTrace.L_one DeuringTrace.add_pow2 DeuringTrace.telescope DeuringTrace.trace_identity DeuringTrace.L_ker DeuringTrace.F64_len DeuringTrace.F64_fixed DeuringTrace.F64_complete DeuringTrace.tr_values DeuringTrace.count_tr1 DeuringTrace.count_tr0 DeuringTrace.ytab_dom DeuringTrace.ytab_sol DeuringTrace.ytab_sol' DeuringTrace.y64_trace DeuringTrace.ker_L_model DeuringTrace.xs24_iff DeuringTrace.xs24_len DeuringTrace.xs24_nodup
+        DeuringTrace DeuringTrace.L_add DeuringTrace.L_zero DeuringTrace.L_one DeuringTrace.add_pow2 DeuringTrace.telescope DeuringTrace.trace_identity DeuringTrace.L_ker DeuringTrace.F64_len DeuringTrace.F64_fixed DeuringTrace.F64_complete DeuringTrace.tr_values DeuringTrace.count_tr1 DeuringTrace.count_tr0 DeuringTrace.ytab_dom DeuringTrace.ytab_sol DeuringTrace.ytab_sol_flip DeuringTrace.y64_trace DeuringTrace.ker_L_model DeuringTrace.xs24_iff DeuringTrace.xs24_len DeuringTrace.xs24_nodup
