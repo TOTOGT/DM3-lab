@@ -15,6 +15,7 @@ Generic, over any commutative ring `R` with `2 = 0` (fields where noted):
 * `trace_identity` : if `y^2 + y = x^3` then `y^64 + y = ∑_{j<6} (x^3)^(2^j)`.
 Finite model (`F4096` as 12-bit naturals, identical to the model of `DeuringTorsion7`, re-declared here so
 this file is independent):
+* `F64_fixed`, `F64_complete`, `F64_len`: the 64 elements with `z^64 = z` are exactly the literal list `F64list`.
 * `tr64 (x^3)` takes only the values 0, 1 on the 64 elements with `x^64 = x` (`tr_values`);
   exactly 24 have trace 1 (`count_tr1 : 24`), exactly 40 have trace 0.
 * `ytab_sol`: an explicit witness table `ytab` solves `y^2 + y = x^3` for all 64 `x`.
@@ -107,9 +108,13 @@ def cube (x : Nat) : Nat := gmul (gsq x) x
 def tr64 (a : Nat) : Nat :=
   ((List.range 6).foldl (fun (p : Nat × Nat) _ => (p.1 ^^^ p.2, gsq p.2)) (0, a)).1
 
-def F64list : List Nat := (List.range 4096).filter (fun z => g64 z = z)
+/-- the 64 elements with `z^64 = z`, as a literal list (completeness is `F64_complete`) -/
+def F64list : List Nat := [0, 1, 70, 71, 130, 131, 196, 197, 270, 271, 328, 329, 396, 397, 458, 459, 548, 549, 610, 611, 678, 679, 736, 737, 810, 811, 876, 877, 936, 937, 1006, 1007, 1068, 1069, 1130, 1131, 1198, 1199, 1256, 1257, 1314, 1315, 1380, 1381, 1440, 1441, 1510, 1511, 1544, 1545, 1614, 1615, 1674, 1675, 1740, 1741, 1798, 1799, 1856, 1857, 1924, 1925, 1986, 1987]
 
 theorem F64_len : F64list.length = 64 := by decide +kernel
+theorem F64_fixed : ∀ z ∈ F64list, g64 z = z := by decide +kernel
+/-- no other element of the 4096 is fixed by `z ↦ z^64` -/
+theorem F64_complete : ∀ z ∈ List.range 4096, g64 z = z → z ∈ F64list := by decide +kernel
 
 theorem tr_values : ∀ x ∈ F64list, tr64 (cube x) = 0 ∨ tr64 (cube x) = 1 := by decide +kernel
 
@@ -211,6 +216,8 @@ end DeuringTrace
 #print axioms DeuringTrace.trace_identity
 #print axioms DeuringTrace.L_ker
 #print axioms DeuringTrace.F64_len
+#print axioms DeuringTrace.F64_fixed
+#print axioms DeuringTrace.F64_complete
 #print axioms DeuringTrace.tr_values
 #print axioms DeuringTrace.count_tr1
 #print axioms DeuringTrace.count_tr0
