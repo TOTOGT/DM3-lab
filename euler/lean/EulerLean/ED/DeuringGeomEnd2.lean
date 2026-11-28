@@ -218,15 +218,18 @@ theorem relKI (hω : ω ^ 2 + ω + 1 = 0) :
 
 theorem relJI (hω : ω ^ 2 + ω + 1 = 0) :
     aE (admJ hω) * aE (admI hω) = -aE (admK hω) := by
-  rw [mulJI hω, ← mulZK hω, actHom_Z hω, neg_mul, one_mul]
+  rw [mulJI hω, ← mulZK hω, actHom_Z hω]
+  first | exact neg_one_mul _ | exact AddMonoidHom.ext (fun P => rfl) | simp
 
 theorem relKJ (hω : ω ^ 2 + ω + 1 = 0) :
     aE (admK hω) * aE (admJ hω) = -aE (admI hω) := by
-  rw [mulKJ hω, ← mulZI hω, actHom_Z hω, neg_mul, one_mul]
+  rw [mulKJ hω, ← mulZI hω, actHom_Z hω]
+  first | exact neg_one_mul _ | exact AddMonoidHom.ext (fun P => rfl) | simp
 
 theorem relIK (hω : ω ^ 2 + ω + 1 = 0) :
     aE (admI hω) * aE (admK hω) = -aE (admJ hω) := by
-  rw [mulIK hω, ← mulZJ hω, actHom_Z hω, neg_mul, one_mul]
+  rw [mulIK hω, ← mulZJ hω, actHom_Z hω]
+  first | exact neg_one_mul _ | exact AddMonoidHom.ext (fun P => rfl) | simp
 
 theorem relC3 (hω : ω ^ 2 + ω + 1 = 0) :
     aE (admC hω) * aE (admC hω) * aE (admC hω) = 1 := by
