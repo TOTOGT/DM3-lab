@@ -62,7 +62,7 @@ theorem rp_quadratic_roots_norm (l μ : ℝ) (hl : 0 < l) (hμ : |μ| ≤ 2 * Re
         rcases mul_eq_zero.1 h3 with h | h
         · exact absurd h hb
         · linarith
-      have hmr : μ * z.re = 2 * z.re * z.re := by rw [← hre]; ring
+      have hmr : μ * z.re = 2 * z.re * z.re := by rw [← hre]
       nlinarith [h1, hmr]
   rw [← hn, Real.sqrt_sq (norm_nonneg z)]
 
