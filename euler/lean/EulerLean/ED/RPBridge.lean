@@ -36,9 +36,9 @@ nlinarith, simp.  Expect repairs against the compiler.
 namespace RPBridge
 open SectionA4l SectionA4m SectionA4m2 SectionA4n SectionA4o
 
+open Classical in
 /-- Quantification pattern of `EDc4.RPEigen`, with the conclusion abstracted to `Q l μ`.  A definition, not an
 assumption. -/
-open Classical in
 def HypOn (Q : ℕ → ℝ → Prop) : Prop :=
   ∀ (p : ℕ) [Fact p.Prime] (_hp3 : p % 4 = 3) (_hp4 : 3 < p) (h2 : (2 : ZMod p) ≠ 0) (xs ys : ZMod p)
     (hxy : xs ^ 2 + ys ^ 2 = -1) (l : ℕ), l.Prime → l % 4 = 3 → Adm p l →
