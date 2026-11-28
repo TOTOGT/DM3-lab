@@ -379,3 +379,16 @@ Content (finite kernel checks, not general theorems):
 - Conjugacy7: one linear conjugator B=[[1,2],[2,6]] intertwines mat (Torsion7 model) with rhoH (psi at xs=2, ys=3) on all 24 units; unique up to scalar (6 solutions); 12 projective classes; |PGL2(F7)|=336=12*28; det(lA)=l^2 det A.
 
 Not proved: bridge to repo SectionA2.PGL2 / Y_7 (psi formula copied, agreement by inspection); identification of 28 vertices with an isogeny graph; Hecke equivariance; the geometric identity 2C+1+I+J+K=0 in End(E) (conditional only: W=4 implies 2C=A needs the centralizer = Q fact, not formalized); RPEigen.
+
+
+## Deuring track: DeuringHecke3Arithmetic, norm-3 orbits and mod-3 kernel lines (2026-11-28, ledger owner: this session)
+
+Evidence: CI run 46191632476 (push b2b6ce9, workflow euler-deuring-hecke3arith.yml), per-target gate summary read: ok true, 20 declaration targets all ok, axioms within {propext, Classical.choice, Quot.sound}, no sorryAx. Imports only DeuringAut and DeuringTorsion3. File sha256 prefix e8feeae7f8b3.
+
+Statements (finite arithmetic certificate, quaternions in doubled integer coordinates): the box [-3,3]^4 filtered by sum of squares 12 and common parity is exactly the literal list of 96 elements (N3_eq; U_eq gives the 24 units); left multiplication by the 24 units preserves the set and is free (qmul_mem, act_free); exactly 4 unit orbits (orbit_reps). Mq reduces the Hurwitz order mod 3 into Mat2 over ZMod 3 using the E[3] matrices of Iel, Jel, Kel (1/2 = 2); Mq_gen identifies Z, I, J, K and C = (-1-i-j-k)/2 with mat of Zel, Iel, Jel, Kel, Cel; Mq is multiplicative for unit*norm-3 and unit*unit; det = 1 on units and 0 on norm 3; Mq q is nonzero for every norm-3 q, hence rank one; ker3 (Mq (u*q)) = ker3 (Mq q); the 4 orbit representatives have the 4 distinct lines of (ZMod 3)^2, and each norm-3 quaternion has the line of its orbit (orbit_ker).
+
+Not proved: that Mq q is the action of a geometric endomorphism of E of degree 3, that these lines are kernels of isogenies, quaternion conjugation = duality, deg = norm, any Hecke operator on the 28 vertices, RPEigen (OPEN). The matrices are the algebraic reduction of the Hurwitz order through the automorphism representation on E[3] only.
+
+Reconciliation owed: this file restates Zp..Cp, Zel..Cel and adm_* (identical literals to DeuringHurwitz) and uses its own doubled-coordinate type Q4 in place of DeuringHurwitz.D4. Agreement is by inspection, not a Lean theorem; a follow-up should import DeuringHurwitz and replace the duplicates.
+
+Evidence-level corrections to the integration table above: DeuringTrace run 46188538967 per-target summary was read (22 ok, 0 bad; one declaration renamed ytab_sol_flip because the gate cannot parse primed names); DeuringTorsion7 had two earlier superseded runs (#1 and #2, exhaustive-search version) not cancelled; Torsion7 trace certificate replaces a 262,144-pair exhaustive enumeration, so E[7] completeness rests on the trace certificate (T7_exclusion, xs24), not enumeration. DeuringFrobenius (46185970896) remains overall-status-only. DeuringConjugacy7 (e7d3a30, run 46191337167, 14/14) is the other worker's file; a duplicate draft by this session was not committed.
