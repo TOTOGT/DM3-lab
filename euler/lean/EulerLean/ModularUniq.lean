@@ -22,7 +22,8 @@
 -/
 import Mathlib
 
-open ModularForm CongruenceSubgroup
+open UpperHalfPlane ModularGroup SlashInvariantForm ModularForm Complex
+  CongruenceSubgroup Real Function SlashInvariantFormClass ModularFormClass Periodic MatrixGroups
 
 namespace ModularUniq
 
