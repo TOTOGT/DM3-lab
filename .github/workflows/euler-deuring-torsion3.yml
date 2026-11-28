@@ -1,0 +1,21 @@
+name: Euler Deuring torsion p=3 (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringTorsion3.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-torsion3.yml
+permissions:
+  contents: read
+jobs:
+  deuringtorsion3:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringTorsion3 DeuringTorsion3.addPt_closed DeuringTorsion3.card_points DeuringTorsion3.card_E4 DeuringTorsion3.tangent_poly DeuringTorsion3.tangent_h3 DeuringTorsion3.three_P DeuringTorsion3.P3_ne_zero DeuringTorsion3.Q3_indep DeuringTorsion3.phi3_add DeuringTorsion3.phi3_inj DeuringTorsion3.phi3_surj DeuringTorsion3.phi3Equiv DeuringTorsion3.actE_add DeuringTorsion3.actE_comp DeuringTorsion3.mat_act DeuringTorsion3.mat_det DeuringTorsion3.mat_mul DeuringTorsion3.mat_inj DeuringTorsion3.mat_surj DeuringTorsion3.card_SL2F3 DeuringTorsion3.card_scalar
