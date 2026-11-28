@@ -18,4 +18,4 @@ jobs:
     uses: ./.github/workflows/euler-proof-cache.yml
     with:
       targets: |
-        FaberCert FaberCert.faber1_cert FaberCert.faber1_dvd FaberCert.faber2_cert FaberCert.faber2_dvd FaberCert.faber3_cert FaberCert.faber3_dvd FaberCert.faber4_cert FaberCert.faber4_dvd FaberCert.faber5_cert FaberCert.faber5_dvd FaberCert.faber6_cert FaberCert.faber6_dvd FaberCert.faber4_coeffs
+        FaberCert FaberCert.faber1_cert FaberCert.faber1_dvd FaberCert.faber2_cert FaberCert.faber2_dvd FaberCert.faber3_cert FaberCert.faber3_dvd FaberCert.faber4_cert FaberCert.faber4_dvd FaberCert.faber4_coeffs
