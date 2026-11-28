@@ -1,0 +1,21 @@
+name: Euler Deuring hurwitz AutE iso (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringHurwitz.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-hurwitz.yml
+permissions:
+  contents: read
+jobs:
+  deuringhurwitz:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringHurwitz DeuringHurwitz.q8_squares DeuringHurwitz.q8_products DeuringHurwitz.q8_anticomm DeuringHurwitz.Z_central DeuringHurwitz.Z_order DeuringHurwitz.C_order DeuringHurwitz.C_conj DeuringHurwitz.card_Q8 DeuringHurwitz.Q8_conj DeuringHurwitz.Q8_mul DeuringHurwitz.normal_form_exists DeuringHurwitz.normal_form_unique DeuringHurwitz.Zc_mul DeuringHurwitz.Zc_one DeuringHurwitz.Zc_inj DeuringHurwitz.Zc_norm DeuringHurwitz.Zc_par DeuringHurwitz.ofZ_mul DeuringHurwitz.toHur_mul DeuringHurwitz.toHur_injective DeuringHurwitz.H_of_par DeuringHurwitz.toHur_mem DeuringHurwitz.range_toHur DeuringHurwitz.toHurUnits_injective DeuringHurwitz.hurEquiv DeuringHurwitz.hurEquiv_image DeuringHurwitz.Zc_named DeuringHurwitz.toHur_named DeuringHurwitz.cHur_normSq DeuringHurwitz.cHur_cube DeuringHurwitz.cHur_conj DeuringHurwitz.cHur_QH

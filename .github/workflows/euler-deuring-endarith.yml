@@ -1,0 +1,21 @@
+name: Euler Deuring end arithmetic (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringEndArithmetic.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-endarith.yml
+permissions:
+  contents: read
+jobs:
+  deuringendarith:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringEndArithmetic DeuringEndArithmetic.anti_JI DeuringEndArithmetic.anti_IK DeuringEndArithmetic.anti_KJ DeuringEndArithmetic.S_sq DeuringEndArithmetic.cube_of_sq DeuringEndArithmetic.A_cube DeuringEndArithmetic.A_I DeuringEndArithmetic.A_J DeuringEndArithmetic.A_K DeuringEndArithmetic.C_comm_S DeuringEndArithmetic.W_comm_I DeuringEndArithmetic.W_comm_J DeuringEndArithmetic.W_comm_K DeuringEndArithmetic.W_cube DeuringEndArithmetic.eight_C_of_W DeuringEndArithmetic.two_C_eq_A_of_W
