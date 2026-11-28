@@ -150,8 +150,11 @@ theorem ofZ_mul (x y r : D4) (h : qmulZ x y = sc2 r) : ofZ r = ofZ x * ofZ y := 
 theorem toHur_mul (a b : AutE) : toHurFun (a * b) = toHurFun a * toHurFun b :=
   ofZ_mul _ _ _ (Zc_mul a b)
 
+theorem one_eq : (1 : Quaternion ℚ) = ⟨1, 0, 0, 0⟩ := by
+  first | rfl | (ext <;> simp) | (ext <;> rfl)
+
 theorem toHur_one : toHurFun 1 = 1 := by
-  unfold toHurFun; rw [Zc_one]
+  unfold toHurFun; rw [Zc_one, one_eq]
   ext <;> simp [ofZ]
 
 /-- The monoid homomorphism `AutE →* ℍ[ℚ]`. -/
@@ -215,7 +218,6 @@ theorem toHur_mem (a : AutE) :
   have hn := Zc_norm a
   show Section71d.QH (ofZ (Zc a)) ∧ Quaternion.normSq (ofZ (Zc a)) = 1
   obtain ⟨z0, z1, z2, z3⟩ := Zc a
-  simp only at hp hn
   refine ⟨?_, ?_⟩
   · exact H_of_par z0 z1 z2 z3 hp
   · rw [Quaternion.normSq_def']
@@ -270,10 +272,10 @@ theorem Zc_named :
     Zc Kel = (0, 0, 0, 2) ∧ Zc Cel = (-1, -1, -1, -1) := by decide +kernel
 
 theorem toHur_named :
-    toHur Zel = -1 ∧ toHur Iel = qi ∧ toHur Jel = qj ∧ toHur Kel = qk ∧ toHur Cel = cHur := by
+    toHur Zel = ⟨-1, 0, 0, 0⟩ ∧ toHur Iel = qi ∧ toHur Jel = qj ∧ toHur Kel = qk ∧ toHur Cel = cHur := by
   obtain ⟨h1, h2, h3, h4, h5⟩ := Zc_named
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · show ofZ (Zc Zel) = -1
+  · show ofZ (Zc Zel) = ⟨-1, 0, 0, 0⟩
     rw [h1]; ext <;> simp [ofZ]
   · show ofZ (Zc Iel) = qi
     rw [h2]; ext <;> simp [ofZ, qi]
@@ -288,6 +290,7 @@ theorem cHur_normSq : Quaternion.normSq cHur = 1 := by
   rw [Quaternion.normSq_def']; simp [cHur]; norm_num
 
 theorem cHur_cube : cHur * cHur * cHur = 1 := by
+  rw [one_eq]
   ext <;> simp [cHur] <;> norm_num
 
 theorem cHur_conj :

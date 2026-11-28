@@ -82,7 +82,7 @@ theorem projMat_comp {R : Type*} [CommRing R] (h2 : (2 : R) = 0) (p q : Par R) (
   fin_cases i <;> fin_cases j <;>
     simp [projMat, comp, Matrix.mul_apply, Fin.sum_univ_three] <;>
     first
-      | ring
+      | ring1
       | linear_combination (p.u * q.s * p.s) * h2
       | linear_combination (q.u ^ 2 * q.s) * hp
       | linear_combination (p.u * q.s * p.s) * h2 + (q.u ^ 2 * q.s) * hp
@@ -94,16 +94,19 @@ theorem pact_comp {R : Type*} [CommRing R] (h2 : (2 : R) = 0) (p q : Par R) (hp 
       pact p.u p.s p.t (pact q.u q.s q.t X Y Z).1 (pact q.u q.s q.t X Y Z).2.1
         (pact q.u q.s q.t X Y Z).2.2 := by
   simp only [pact, comp, Prod.mk.injEq]
-  refine ⟨?_, ?_, rfl⟩
+  refine ⟨?_, ?_, ?_⟩
   · linear_combination (p.u * q.s * p.s * Z) * h2
   · linear_combination (q.u ^ 2 * q.s * X) * hp
+  · trivial
 
 /-- Agreement with the affine action on `Z = 1`. -/
 theorem proj_affine {R : Type*} [CommRing R] (u s t x y : R) (hu : u ^ 3 = 1) :
     pact u s t x y 1 = ((act u s t x y).1, (act u s t x y).2, 1) := by
   simp only [pact, act, Prod.mk.injEq]
-  refine ⟨by ring, ?_, rfl⟩
-  linear_combination (-y) * hu
+  refine ⟨?_, ?_, ?_⟩
+  · ring
+  · linear_combination (-y) * hu
+  · trivial
 
 /-! ## Over F4, for all 24 elements -/
 
