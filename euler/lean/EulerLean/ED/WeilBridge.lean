@@ -71,7 +71,7 @@ open WeilPairingAlg
 
 /-- Abstract nondegenerate alternating bilinear multiplicative pairing on a `ZMod p`-module.
 No determinant statement is part of the structure. -/
-structure PairingV {p : ℕ} {V : Type*} [AddCommGroup V] [Module (ZMod p) V]
+structure PairingV (p : ℕ) {V : Type*} [AddCommGroup V] [Module (ZMod p) V]
     {G : Type*} [CommGroup G] (eV : V → V → G) : Prop where
   exp : ∀ z : G, z ^ p = 1
   add_left : ∀ v v' w, eV (v + v') w = eV v w * eV v' w
@@ -87,7 +87,7 @@ variable {V : Type*} [AddCommGroup V] [Module (ZMod p) V]
 variable {G : Type*} [CommGroup G]
 
 /-- Transport of `eV` along a level structure is a `WeilPairingAlg.MulAltPairing` on `(ZMod p)^2`. -/
-theorem PairingV.toMul {eV : V → V → G} (h : PairingV eV) (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V) :
+theorem PairingV.toMul {eV : V → V → G} (h : PairingV p eV) (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V) :
     MulAltPairing (fun x y : Fin 2 → ZMod p => eV (phi x) (phi y)) where
   exp := h.exp
   add_left x x' y := by simp only [map_add, h.add_left]
@@ -119,7 +119,7 @@ theorem pw_injective_of_ne_one (hexp : ∀ z : G, z ^ p = 1) {ζ : G} (hne : ζ 
   exact pw_one_base _
 
 /-- `E e1 e2 ≠ 1` for a nondegenerate pairing. -/
-theorem zeta_ne_one {eV : V → V → G} (h : PairingV eV) (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V) :
+theorem zeta_ne_one {eV : V → V → G} (h : PairingV p eV) (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V) :
     eV (phi (e1 (ZMod p))) (phi (e2 (ZMod p))) ≠ 1 := by
   haveI : NeZero p := ⟨(Fact.out : p.Prime).ne_zero⟩
   intro h1
@@ -165,7 +165,7 @@ noncomputable def levelLabel (ζref : G) (eV : V → V → G) (ψ : (Fin 2 → Z
   quadraticChar (ZMod p) (levelExp ζref eV ψ)
 
 /-- Key computation: the exponent of `phi ∘ A` is `k0 * det A`. -/
-theorem levelExp_matrix {eV : V → V → G} (h : PairingV eV) (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V)
+theorem levelExp_matrix {eV : V → V → G} (h : PairingV p eV) (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V)
     {ζref : G} {k0 : ZMod p}
     (hk0 : pw ζref k0 = eV (phi (e1 (ZMod p))) (phi (e2 (ZMod p))))
     (A : Matrix (Fin 2) (Fin 2) (ZMod p)) :
@@ -188,7 +188,7 @@ theorem levelExp_matrix {eV : V → V → G} (h : PairingV eV) (phi : (Fin 2 →
   unfold levelExp
   exact expo_eq ζref hinj hval.symm
 
-theorem k0_ne_zero {eV : V → V → G} (h : PairingV eV) (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V)
+theorem k0_ne_zero {eV : V → V → G} (h : PairingV p eV) (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V)
     {ζref : G} {k0 : ZMod p}
     (hk0 : pw ζref k0 = eV (phi (e1 (ZMod p))) (phi (e2 (ZMod p)))) : k0 ≠ 0 := by
   intro h0
@@ -196,7 +196,7 @@ theorem k0_ne_zero {eV : V → V → G} (h : PairingV eV) (phi : (Fin 2 → ZMod
   rw [← hk0, h0]
   simp [pw]
 
-theorem levelLabel_matrix {eV : V → V → G} (h : PairingV eV) (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V)
+theorem levelLabel_matrix {eV : V → V → G} (h : PairingV p eV) (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V)
     {ζref : G} {k0 : ZMod p}
     (hk0 : pw ζref k0 = eV (phi (e1 (ZMod p))) (phi (e2 (ZMod p))))
     (A : Matrix (Fin 2) (Fin 2) (ZMod p)) :
@@ -221,7 +221,7 @@ variable (p : ℕ) [Fact p.Prime] (h2 : (2 : ZMod p) ≠ 0) (xs ys : ZMod p)
   (hxy : xs ^ 2 + ys ^ 2 = -1)
 
 /-- the vertex `Gamma_p [u]` of `Yp` attached to `u ∈ GL2(F_p)`. -/
-abbrev yOf (u : (Matrix (Fin 2) (Fin 2) (ZMod p))ˣ) : SectionA3b.Yp p h2 xs ys hxy :=
+noncomputable abbrev yOf (u : (Matrix (Fin 2) (Fin 2) (ZMod p))ˣ) : SectionA3b.Yp p h2 xs ys hxy :=
   Quotient.mk (QuotientGroup.rightRel (SectionA3b.Gam p h2 xs ys hxy))
     (QuotientGroup.mk u : SectionA2.PGL2 p)
 
@@ -240,7 +240,7 @@ variable {V : Type*} [AddCommGroup V] [Module (ZMod p) V] {G : Type*} [CommGroup
 
 /-- THEOREM (algebraic compatibility).  The pairing-derived label of the level structure `phi ∘ u` equals
 `chi(k0)` times the quaternionic label `chiY [u]`. -/
-theorem levelLabel_eq_chiY {eV : V → V → G} (h : PairingV eV)
+theorem levelLabel_eq_chiY {eV : V → V → G} (h : PairingV p eV)
     (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V) {ζref : G} {k0 : ZMod p}
     (hk0 : pw ζref k0 = eV (phi (e1 (ZMod p))) (phi (e2 (ZMod p))))
     (u : (Matrix (Fin 2) (Fin 2) (ZMod p))ˣ) :
@@ -252,7 +252,7 @@ theorem levelLabel_eq_chiY {eV : V → V → G} (h : PairingV eV)
   ring
 
 /-- THEOREM (global swap).  Either every level-structure label equals `chiY`, or every one is `-chiY`. -/
-theorem levelLabel_eq_or_neg_chiY {eV : V → V → G} (h : PairingV eV)
+theorem levelLabel_eq_or_neg_chiY {eV : V → V → G} (h : PairingV p eV)
     (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V) {ζref : G} {k0 : ZMod p}
     (hk0 : pw ζref k0 = eV (phi (e1 (ZMod p))) (phi (e2 (ZMod p)))) :
     (∀ u : (Matrix (Fin 2) (Fin 2) (ZMod p))ˣ,
@@ -274,7 +274,7 @@ theorem levelLabel_eq_or_neg_chiY {eV : V → V → G} (h : PairingV eV)
 /-- THEOREM (Hecke / degree law).  Under the explicit intertwining hypothesis `hint`, the label of the level
 structure `T x ∘ phi ∘ u` is `chi(k0) * chiY (rhoT x * [u])`; in particular a norm-`m` element multiplies the
 label by `chi(m)`.  `hint` is a HYPOTHESIS (phi intertwines the quaternion action `T` with the matrix action). -/
-theorem levelLabel_hecke {eV : V → V → G} (h : PairingV eV)
+theorem levelLabel_hecke {eV : V → V → G} (h : PairingV p eV)
     (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V) {ζref : G} {k0 : ZMod p}
     (hk0 : pw ζref k0 = eV (phi (e1 (ZMod p))) (phi (e2 (ZMod p))))
     (T : Quaternion ℚ → V → V)
@@ -306,7 +306,7 @@ theorem boolNot_true_iff (b : Bool) : (Equiv.boolNot b = true) ↔ ¬ (b = true)
 of the vertex `[u]` under an identification `e : Yp ≃ Vx` (HYPOTHESIS: this is where the geometric level
 structure and the Deuring identification would enter).  Then `w` or its negation satisfies `hw` of
 `EulerWeilFibre.orth_iff_mem_ker_fibrePush`. -/
-theorem bool_label_dichotomy {eV : V → V → G} (h : PairingV eV)
+theorem bool_label_dichotomy {eV : V → V → G} (h : PairingV p eV)
     (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V) {ζref : G} {k0 : ZMod p}
     (hk0 : pw ζref k0 = eV (phi (e1 (ZMod p))) (phi (e2 (ZMod p))))
     {Vx : Type*} (e : SectionA3b.Yp p h2 xs ys hxy ≃ Vx) (w : Vx → Bool)
@@ -369,7 +369,7 @@ the header), then orthogonality to `1` and `chiE` is equivalent to the fibre-sum
 `f∘e.symm ∈ ker (fibrePush w)`, whichever global sign the reference root induces. -/
 theorem orth_iff_ker_of_pairing_label
     {V : Type*} [AddCommGroup V] [Module (ZMod p) V] {G : Type*} [CommGroup G]
-    {eV : V → V → G} (h : PairingV eV)
+    {eV : V → V → G} (h : PairingV p eV)
     (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V) {ζref : G} {k0 : ZMod p}
     (hk0 : pw ζref k0 = eV (phi (e1 (ZMod p))) (phi (e2 (ZMod p))))
     {Vx : Type*} [Fintype Vx] (e : SectionA3b.Yp p h2 xs ys hxy ≃ Vx) (w : Vx → Bool)
