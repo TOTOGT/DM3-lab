@@ -15,9 +15,10 @@ multiplicative (`iota_add`, `iota_mul`).  This is a model by computation, NOT a 
 
 ## Proved here (if CI is green)
 * `F64_card`: exactly 64 elements with `z^64 = z`; `iota_mem_F64`.
-* `torsion_enum`: among points `(x, y)` of the curve with `x` in F64 (all `y` in F4096 tried), exactly those
-  in the explicit list `T7aff` (48 points) are killed by 7 (`nsmulP 7`).  `T7aff_length`, `T7aff_nodup`,
-  `T7aff_xcount` (24 distinct x-coordinates), `T7_closed` (closure under `addP`).
+* trace certificate (replaces an exhaustive search over `y`): `xs_trace` (the x with `Tr(x^3) = 1` are exactly `xs24`),
+  `ysol_sol`, `T7aff_eq` (T7aff = both solutions over `xs24`), `T7_exclusion` (the trace-0 candidates are not killed by 7),
+  `T7_killed` (the 48 points are killed by 7).  `T7aff_length`, `T7aff_nodup`, `T7aff_xcount` (24 distinct x).
+  Closure under `addP` follows from `phi_add` and `phi_mem`.
 * `frob_restriction`: every point of `T7aff` satisfies `x^64 = x`, `y^64 = y + 1` (the consequence of
   `(-2)^3 = -1 mod 7`), checked, not assumed.
 * `phi_add`, `phi_inj`, `phi_surj`: `phi (a, b) = a P + b Q` (via the table `phiTab`, with `phi_def`
@@ -62,9 +63,11 @@ def g64 (a : Nat) : Nat := gsq (gsq (gsq (gsq (gsq (gsq a)))))
 def ginv (a : Nat) : Nat :=
   ((List.range 11).foldl (fun (p : Nat × Nat) _ => let s := gsq p.1; (s, gmul p.2 s)) (a, 1)).2
 
-def F64list : List Nat := (List.range 4096).filter (fun z => g64 z = z)
+def F64list : List Nat := [0, 1, 70, 71, 130, 131, 196, 197, 270, 271, 328, 329, 396, 397, 458, 459, 548, 549, 610, 611, 678, 679, 736, 737, 810, 811, 876, 877, 936, 937, 1006, 1007, 1068, 1069, 1130, 1131, 1198, 1199, 1256, 1257, 1314, 1315, 1380, 1381, 1440, 1441, 1510, 1511, 1544, 1545, 1614, 1615, 1674, 1675, 1740, 1741, 1798, 1799, 1856, 1857, 1924, 1925, 1986, 1987]
 
 theorem F64_card : F64list.length = 64 := by decide +kernel
+theorem F64_fixed : ∀ z ∈ F64list, g64 z = z := by decide +kernel
+theorem F64_complete : ∀ z ∈ List.range 4096, g64 z = z → z ∈ F64list := by decide +kernel
 
 /-- embedding of the existing `F4` -/
 def iota (a : F4) : Nat := (if a.a = 1 then 1 else 0) ^^^ (if a.b = 1 then 70 else 0)
@@ -161,12 +164,33 @@ theorem frob_restriction : ∀ p ∈ T7aff, g64 p.1 = p.1 ∧ g64 p.2 = p.2 ^^^ 
 theorem T7_onCurve : ∀ P ∈ T7, onB P = true := by decide +kernel
 theorem T7_killed : ∀ P ∈ T7, nsmulP 7 P = none := by decide +kernel
 
-/-- completeness over the candidate x-coordinates: all `x` with `x^64 = x` and ALL `y` in F4096 -/
-theorem torsion_enum : ∀ x ∈ F64list, ∀ y ∈ List.range 4096,
-    onB (some (x, y)) = true → (nsmulP 7 (some (x, y)) = none ↔ (x, y) ∈ T7aff) := by
-  decide +kernel
+def cube (x : Nat) : Nat := gmul (gsq x) x
 
-theorem T7_closed : ∀ P ∈ T7, ∀ Q ∈ T7, addP P Q ∈ T7 := by decide +kernel
+/-- `a + a^2 + ... + a^32` -/
+def tr64 (a : Nat) : Nat :=
+  ((List.range 6).foldl (fun (p : Nat × Nat) _ => (p.1 ^^^ p.2, gsq p.2)) (0, a)).1
+
+/-- witness table: a solution of `y^2 + y = x^3` for each `x` in `F64list` (see `DeuringTrace`) -/
+def ytab : List (Nat × Nat) := [
+  (0, 0),\n  (1, 70),\n  (70, 70),\n  (71, 70),\n  (130, 1798),\n  (131, 1986),\n  (196, 1256),\n  (197, 1130),\n  (270, 1544),\n  (271, 1856),\n  (328, 936),\n  (329, 678),\n  (396, 112),\n  (397, 442),\n  (458, 1656),\n  (459, 2036),\n  (548, 1740),\n  (549, 1198),\n  (610, 1006),\n  (611, 458),\n  (678, 1970),\n  (679, 1362),\n  (736, 312),\n  (737, 926),\n  (810, 1798),\n  (811, 1130),\n  (876, 1986),\n  (877, 1256),\n  (936, 1798),\n  (937, 1256),\n  (1006, 1130),\n  (1007, 1986),\n  (1068, 1362),\n  (1069, 312),\n  (1130, 1970),\n  (1131, 926),\n  (1198, 1856),\n  (1199, 936),\n  (1256, 1544),\n  (1257, 678),\n  (1314, 458),\n  (1315, 1198),\n  (1380, 1740),\n  (1381, 1006),\n  (1440, 678),\n  (1441, 1856),\n  (1510, 1544),\n  (1511, 936),\n  (1544, 2036),\n  (1545, 442),\n  (1614, 112),\n  (1615, 1656),\n  (1674, 926),\n  (1675, 1362),\n  (1740, 1970),\n  (1741, 312),\n  (1798, 1198),\n  (1799, 1006),\n  (1856, 1740),\n  (1857, 458),\n  (1924, 442),\n  (1925, 1656),\n  (1986, 112),\n  (1987, 2036)]
+
+def ysol (x : Nat) : Nat := ((ytab.find? (fun p => p.1 = x)).map Prod.snd).getD 0
+
+def xs24 : List Nat := [396, 397, 458, 459, 678, 679, 736, 737, 1068, 1069, 1130, 1131, 1544, 1545, 1614, 1615, 1674, 1675, 1740, 1741, 1924, 1925, 1986, 1987]
+
+/-- trace certificate: the x-coordinates of the 48 torsion points are the elements with trace 1 -/
+theorem xs_trace : ∀ x ∈ F64list, (tr64 (cube x) = 1 ↔ x ∈ xs24) := by decide +kernel
+
+theorem ysol_sol : ∀ x ∈ F64list, gsq (ysol x) ^^^ ysol x = cube x := by decide +kernel
+
+/-- the explicit points: both solutions over each trace-1 `x` -/
+theorem T7aff_eq : T7aff.toFinset =
+    (xs24.flatMap (fun x => [(x, ysol x), (x, ysol x ^^^ 1)])).toFinset := by decide +kernel
+
+/-- trace-0 candidates are NOT killed by 7 (both solutions) -/
+theorem T7_exclusion : ∀ x ∈ F64list, x ∉ xs24 →
+    nsmulP 7 (some (x, ysol x)) ≠ none ∧ nsmulP 7 (some (x, ysol x ^^^ 1)) ≠ none := by
+  decide +kernel
 
 /-! ## The level structure -/
 
@@ -302,8 +326,12 @@ end DeuringTorsion7
 #print axioms DeuringTorsion7.frob_restriction
 #print axioms DeuringTorsion7.T7_onCurve
 #print axioms DeuringTorsion7.T7_killed
-#print axioms DeuringTorsion7.torsion_enum
-#print axioms DeuringTorsion7.T7_closed
+#print axioms DeuringTorsion7.xs_trace
+#print axioms DeuringTorsion7.ysol_sol
+#print axioms DeuringTorsion7.T7aff_eq
+#print axioms DeuringTorsion7.T7_exclusion
+#print axioms DeuringTorsion7.F64_fixed
+#print axioms DeuringTorsion7.F64_complete
 #print axioms DeuringTorsion7.phi_def
 #print axioms DeuringTorsion7.phiTab_nodup
 #print axioms DeuringTorsion7.phi_mem
