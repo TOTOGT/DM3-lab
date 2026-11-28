@@ -179,12 +179,13 @@ theorem actPt_add (h : AdmK u s t) (P Q : (E K).Point) :
       rw [negY_E] at b ⊢
       linear_combination b - (u ^ 2 * s) * hx1 - (y1 - y2) * h.hu
     rw [Point.add_some hxy, actPt_some, actPt_some, actPt_some, Point.add_some hxy']
-    rw [slope_act h e1 e2 hxy]
     apply some_eq
-    · simp only [addX_E]
+    · rw [slope_act h e1 e2 hxy]
+      simp only [addX_E]
       linear_combination
         (s ^ 2 - u * (E K).slope x1 x2 y1 y2 * s) * (two_zero (K := K))
-    · simp only [addX_E, addY_E]
+    · rw [slope_act h e1 e2 hxy]
+      simp only [addX_E, addY_E]
       linear_combination h.hu +
         (s ^ 3 - (E K).slope x1 x2 y1 y2 ^ 2 * s * u ^ 2) * (two_zero (K := K))
 
