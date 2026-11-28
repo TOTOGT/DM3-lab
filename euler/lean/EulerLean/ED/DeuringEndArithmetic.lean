@@ -32,6 +32,11 @@ namespace DeuringEndArithmetic
 
 variable {R : Type*} [Ring R]
 
+/-- Numerals as sums of `1`, so that `abel1` can treat them as additive combinations. -/
+theorem num4 : (4 : R) = 1 + 1 + 1 + 1 := by norm_num
+
+theorem num8 : (8 : R) = (1 + 1 + 1 + 1) + (1 + 1 + 1 + 1) := by norm_num
+
 section quat
 variable {I J K : R}
 
@@ -60,7 +65,8 @@ theorem S_sq (hI : I * I = -1) (hJ : J * J = -1) (hK : K * K = -1)
       (1 + I + J + K) + (I + I * I + I * J + I * K) + (J + J * I + J * J + J * K)
         + (K + K * I + K * J + K * K) := by noncomm_ring
   rw [e, hI, hJ, hK, hIJ, hJK, hKI, hJI, hIK, hKJ]
-  first | (noncomm_ring; done) | abel | (simp only [two_mul, sub_eq_add_neg, neg_add]; abel) | (noncomm_ring; abel)
+  rw [two_mul, (num4 (R := R))]
+  abel1
 
 end quat
 
@@ -68,12 +74,14 @@ theorem cube_of_sq {S : R} (h : S * S = 2 * S - 4) : S * S * S = -8 := by
   have e : S * S * S = (S * S) * S := rfl
   have e2 : (2 * S - 4) * S = 2 * (S * S) - 4 * S := by noncomm_ring
   rw [e, h, e2, h]
-  first | (noncomm_ring; done) | abel | (simp only [two_mul, sub_eq_add_neg, neg_add]; abel) | (noncomm_ring; abel)
+  rw [(num8 (R := R)), (num4 (R := R))]
+  simp only [mul_sub, two_mul, add_mul, one_mul]
+  abel1
 
 theorem A_cube {S : R} (h : S * S = 2 * S - 4) : (-S) * (-S) * (-S) = 8 := by
   have := cube_of_sq h
   have e : (-S) * (-S) * (-S) = -(S * S * S) := by noncomm_ring
-  rw [e, this]; noncomm_ring
+  rw [e, this, neg_neg]
 
 section intertwine
 variable {I J K : R}
