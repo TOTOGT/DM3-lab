@@ -309,7 +309,9 @@ structure and the Deuring identification would enter).  Then `w` or its negation
 theorem bool_label_dichotomy {eV : V → V → G} (h : PairingV p eV)
     (phi : (Fin 2 → ZMod p) ≃ₗ[ZMod p] V) {ζref : G} {k0 : ZMod p}
     (hk0 : pw ζref k0 = eV (phi (e1 (ZMod p))) (phi (e2 (ZMod p))))
-    {Vx : Type*} (e : SectionA3b.Yp p h2 xs ys hxy ≃ Vx) (w : Vx → Bool)
+    {Vx : Type*} [Fintype (SectionA2.PGL2 p)] [Fintype (SectionA2.PGL2 p ⧸ SectionA3b.Gam p h2 xs ys hxy)]
+    [Fintype (SectionA3b.Gam p h2 xs ys hxy)]
+    (e : SectionA3b.Yp p h2 xs ys hxy ≃ Vx) (w : Vx → Bool)
     (hwP : ∀ u : (Matrix (Fin 2) (Fin 2) (ZMod p))ˣ,
       w (e (yOf p h2 xs ys hxy u)) = true ↔
         levelLabel ζref eV (fun v => phi ((u : Matrix (Fin 2) (Fin 2) (ZMod p)).mulVec v)) = 1) :
@@ -329,7 +331,7 @@ theorem bool_label_dichotomy {eV : V → V → G} (h : PairingV p eV)
     · intro hY
       have h1 : ((levelLabel ζref eV
           (fun v => phi ((u : Matrix (Fin 2) (Fin 2) (ZMod p)).mulVec v)) : ℤ) : ℂ) = 1 := by
-        simp [hc, hY]
+        rw [hc, hY]; norm_num
       exact_mod_cast h1
   · right
     intro y
@@ -347,7 +349,7 @@ theorem bool_label_dichotomy {eV : V → V → G} (h : PairingV p eV)
         apply hn
         have h3 : ((levelLabel ζref eV
             (fun v => phi ((u : Matrix (Fin 2) (Fin 2) (ZMod p)).mulVec v)) : ℤ) : ℂ) = 1 := by
-          simp [hc, h1]
+          rw [hc, h1]; norm_num
         exact_mod_cast h3
     · intro h1 hL
       rw [hL, h1] at hc
