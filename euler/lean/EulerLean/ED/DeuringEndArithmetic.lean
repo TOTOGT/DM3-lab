@@ -60,7 +60,7 @@ theorem S_sq (hI : I * I = -1) (hJ : J * J = -1) (hK : K * K = -1)
       (1 + I + J + K) + (I + I * I + I * J + I * K) + (J + J * I + J * J + J * K)
         + (K + K * I + K * J + K * K) := by noncomm_ring
   rw [e, hI, hJ, hK, hIJ, hJK, hKI, hJI, hIK, hKJ]
-  noncomm_ring
+  first | (noncomm_ring; done) | abel | (simp only [two_mul, sub_eq_add_neg, neg_add]; abel) | (noncomm_ring; abel)
 
 end quat
 
@@ -68,7 +68,7 @@ theorem cube_of_sq {S : R} (h : S * S = 2 * S - 4) : S * S * S = -8 := by
   have e : S * S * S = (S * S) * S := rfl
   have e2 : (2 * S - 4) * S = 2 * (S * S) - 4 * S := by noncomm_ring
   rw [e, h, e2, h]
-  noncomm_ring
+  first | (noncomm_ring; done) | abel | (simp only [two_mul, sub_eq_add_neg, neg_add]; abel) | (noncomm_ring; abel)
 
 theorem A_cube {S : R} (h : S * S = 2 * S - 4) : (-S) * (-S) * (-S) = 8 := by
   have := cube_of_sq h
@@ -85,7 +85,7 @@ theorem A_I (hI : I * I = -1) (hJ : J * J = -1) (hK : K * K = -1)
   have l : (-(1 + I + J + K)) * I = -(I + I * I + J * I + K * I) := by noncomm_ring
   have r : J * (-(1 + I + J + K)) = -(J + J * I + J * J + J * K) := by noncomm_ring
   rw [l, r, hI, hJI, hKI, hJ, hJK]
-  noncomm_ring
+  first | (noncomm_ring; done) | abel | (simp only [two_mul, sub_eq_add_neg, neg_add]; abel) | (noncomm_ring; abel)
 
 theorem A_J (hI : I * I = -1) (hJ : J * J = -1) (hK : K * K = -1)
     (hIJ : I * J = K) (hJK : J * K = I) (hKI : K * I = J) :
@@ -94,7 +94,7 @@ theorem A_J (hI : I * I = -1) (hJ : J * J = -1) (hK : K * K = -1)
   have l : (-(1 + I + J + K)) * J = -(J + I * J + J * J + K * J) := by noncomm_ring
   have r : K * (-(1 + I + J + K)) = -(K + K * I + K * J + K * K) := by noncomm_ring
   rw [l, r, hIJ, hJ, hKJ, hKI, hK]
-  noncomm_ring
+  first | (noncomm_ring; done) | abel | (simp only [two_mul, sub_eq_add_neg, neg_add]; abel) | (noncomm_ring; abel)
 
 theorem A_K (hI : I * I = -1) (hJ : J * J = -1) (hK : K * K = -1)
     (hIJ : I * J = K) (hJK : J * K = I) (hKI : K * I = J) :
@@ -103,7 +103,7 @@ theorem A_K (hI : I * I = -1) (hJ : J * J = -1) (hK : K * K = -1)
   have l : (-(1 + I + J + K)) * K = -(K + I * K + J * K + K * K) := by noncomm_ring
   have r : I * (-(1 + I + J + K)) = -(I + I * I + I * J + I * K) := by noncomm_ring
   rw [l, r, hIK, hJK, hK, hI, hIJ]
-  noncomm_ring
+  first | (noncomm_ring; done) | abel | (simp only [two_mul, sub_eq_add_neg, neg_add]; abel) | (noncomm_ring; abel)
 
 variable {C : R}
 
@@ -112,7 +112,7 @@ theorem C_comm_S (hCI : C * I = J * C) (hCJ : C * J = K * C) (hCK : C * K = I * 
   have l : C * (1 + I + J + K) = C + C * I + C * J + C * K := by noncomm_ring
   have r : (1 + I + J + K) * C = C + I * C + J * C + K * C := by noncomm_ring
   rw [l, r, hCI, hCJ, hCK]
-  noncomm_ring
+  first | (noncomm_ring; done) | abel | (simp only [two_mul, sub_eq_add_neg, neg_add]; abel) | (noncomm_ring; abel)
 
 end intertwine
 
