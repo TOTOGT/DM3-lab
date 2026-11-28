@@ -57,3 +57,6 @@ theorem eq_of_eq_at {F : Type*} [FunLike F UpperHalfPlane ℂ] [ModularFormClass
 -/
 
 end ModularUniq
+
+#print axioms ModularUniq.sub_const
+#print axioms ModularUniq.eq_of_eq_at
