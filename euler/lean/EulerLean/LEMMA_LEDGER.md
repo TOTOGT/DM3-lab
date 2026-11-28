@@ -356,3 +356,26 @@ Weil geometry (scoping only, scripts local and not yet in the repo): exact compu
 What it proves, in words: the F4-points of y^2 + y = x^3 form a group of order 9 killed by 3; the tangent line at every affine point meets the curve in h^3 (a^4 = a over F4); P = (0,0), Q = (1, w) give an additive isomorphism phi_3 : (Z/3)^2 -> E(F4); the 24 DeuringAut triples act on E(F4) as group automorphisms, and in the basis (P, Q) their matrices form a bijection onto the 24 matrices of determinant 1 over F3, multiplicatively (`mat_mul`). So Aut(E, O) is SL_2(F_3) acting on E[3] = E(F4), on an actual curve.
 
 Hypotheses of `WeilBridge` discharged: (1) the geometric level-structure datum phi at the single vertex (E, p = 3) is exhibited, not in general and not for p > 3. Hypothesis (3) (a Weil pairing as a PairingV with intertwining) is NOT discharged; hypothesis (2) (Deuring identification Y_p = Vx) is untouched. Next admissible target: p = 7, where E[7] is rational over F_4096 and an explicit finite model needs a larger field; the F4-based decide approach will not scale directly.
+
+## Deuring track: integration entry (2026-11-28)
+Merged to main at 5976d8c; Conjugacy7 at e7d3a30. No claim of RPEigen closure; RPEigen remains OPEN.
+
+| Module | Run | Commit | Evidence level | Targets |
+|---|---|---|---|---|
+| DeuringHurwitz | 46187965351 | f12003f | Per-target gate summary read | 32/32 ok |
+| DeuringProj | 46187466006 | 7a52245 | Per-target gate summary read | 11/11 ok |
+| DeuringSmooth | 46185834309 | b87040f | Per-target gate summary read | 3/3 ok |
+| DeuringEndArithmetic | 46190056229 | 29b96bf | Per-target gate summary read | 16/16 ok |
+| DeuringTorsion7 | 46189017030 | a0164df | Per-target gate summary read | all ok |
+| DeuringConjugacy7 | 46191337167 | e7d3a30 | Per-target gate summary read | 14/14 ok |
+| DeuringFrobenius | 46185970896 | 5058c0e | Overall status only (success) | not inspected |
+| DeuringTrace | 46188538967 | f304c8b | Overall status only (success) | not inspected |
+
+Standard axioms only (propext, Classical.choice, Quot.sound); none uses sorryAx or native axioms.
+Integration workflow "Euler integration (Lean)": not yet dispatched on main.
+
+Content (finite kernel checks, not general theorems):
+- Hurwitz: explicit AutE ≃* Hurwitz units. Proj: projective extension preserves the curve. Smooth: smoothness of the projective curve. EndArithmetic: Hurwitz identities in a generic ring.
+- Conjugacy7: one linear conjugator B=[[1,2],[2,6]] intertwines mat (Torsion7 model) with rhoH (psi at xs=2, ys=3) on all 24 units; unique up to scalar (6 solutions); 12 projective classes; |PGL2(F7)|=336=12*28; det(lA)=l^2 det A.
+
+Not proved: bridge to repo SectionA2.PGL2 / Y_7 (psi formula copied, agreement by inspection); identification of 28 vertices with an isogeny graph; Hecke equivariance; the geometric identity 2C+1+I+J+K=0 in End(E) (conditional only: W=4 implies 2C=A needs the centralizer = Q fact, not formalized); RPEigen.
