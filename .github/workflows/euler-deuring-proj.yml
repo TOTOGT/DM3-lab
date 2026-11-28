@@ -18,4 +18,4 @@ jobs:
     uses: ./.github/workflows/euler-proof-cache.yml
     with:
       targets: |
-        DeuringProj DeuringProj.proj_preserves DeuringProj.proj_preserves' DeuringProj.proj_fixes_O DeuringProj.det_M DeuringProj.projMat_isUnit DeuringProj.projMat_comp DeuringProj.pact_comp DeuringProj.proj_affine DeuringProj.adm_facts DeuringProj.proj_preserves_F4 DeuringProj.projMat_params_inj
+        DeuringProj DeuringProj.proj_preserves DeuringProj.proj_preserves_sq DeuringProj.proj_fixes_O DeuringProj.det_M DeuringProj.projMat_isUnit DeuringProj.projMat_comp DeuringProj.pact_comp DeuringProj.proj_affine DeuringProj.adm_facts DeuringProj.proj_preserves_F4 DeuringProj.projMat_params_inj

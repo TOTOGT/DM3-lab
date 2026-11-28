@@ -53,7 +53,7 @@ theorem proj_preserves {R : Type*} [CommRing R] (h2 : (2 : R) = 0) {u r s t : R}
         - X * Z ^ 2 * s * u ^ 2 + Y * Z ^ 2 * t) * h2
 
 /-- Same statement with `r = s^2` substituted. -/
-theorem proj_preserves' {R : Type*} [CommRing R] (h2 : (2 : R) = 0) {u s t : R}
+theorem proj_preserves_sq {R : Type*} [CommRing R] (h2 : (2 : R) = 0) {u s t : R}
     (hu : u ^ 3 = 1) (hs4 : s ^ 4 = s) (ht : t ^ 2 + t = s ^ 6) (X Y Z : R) :
     Fc (u ^ 2 * X + s ^ 2 * Z) (u ^ 2 * s * X + Y + t * Z) Z = Fc X Y Z :=
   proj_preserves h2 hu rfl hs4 ht X Y Z
@@ -113,7 +113,7 @@ theorem adm_facts : ∀ p : AutE,
 theorem proj_preserves_F4 (p : AutE) (X Y Z : F4) :
     Fc (p.1.u ^ 2 * X + p.1.s ^ 2 * Z) (p.1.u ^ 2 * p.1.s * X + Y + p.1.t * Z) Z = Fc X Y Z := by
   obtain ⟨h1, h2, h3⟩ := adm_facts p
-  exact proj_preserves' F4.two_eq_zero h1 h2 h3 X Y Z
+  exact proj_preserves_sq F4.two_eq_zero h1 h2 h3 X Y Z
 
 theorem projMat_params_inj : ∀ a b : AutE,
     a.1.u ^ 2 = b.1.u ^ 2 → a.1.s ^ 2 = b.1.s ^ 2 → a.1.t = b.1.t → a = b := by decide +kernel
@@ -121,7 +121,7 @@ theorem projMat_params_inj : ∀ a b : AutE,
 end DeuringProj
 
 #print axioms DeuringProj.proj_preserves
-#print axioms DeuringProj.proj_preserves'
+#print axioms DeuringProj.proj_preserves_sq
 #print axioms DeuringProj.proj_fixes_O
 #print axioms DeuringProj.det_M
 #print axioms DeuringProj.projMat_isUnit
