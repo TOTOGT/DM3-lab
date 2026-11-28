@@ -1,0 +1,21 @@
+name: Euler Deuring degree bridge (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringDegreeBridge.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-degreebridge.yml
+permissions:
+  contents: read
+jobs:
+  deuringdegreebridge:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringDegreeBridge DeuringDegreeBridge.QH_zero DeuringDegreeBridge.QH_neg DeuringDegreeBridge.QH_add DeuringDegreeBridge.QH_natCast DeuringDegreeBridge.star_toHur DeuringDegreeBridge.S_le_QH DeuringDegreeBridge.QH_le_S DeuringDegreeBridge.span_units DeuringDegreeBridge.Realization.zero DeuringDegreeBridge.Realization.neg DeuringDegreeBridge.Realization.dual_unit DeuringDegreeBridge.dual_eq_star DeuringDegreeBridge.Realization.natCast DeuringDegreeBridge.dual_mul_self DeuringDegreeBridge.degree_eq_norm DeuringDegreeBridge.degree_eq_three
