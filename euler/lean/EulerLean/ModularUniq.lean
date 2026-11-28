@@ -29,8 +29,8 @@ namespace ModularUniq
 /-- Difference of two level-1 weight-0 modular forms is constant. -/
 theorem sub_const {F : Type*} [FunLike F UpperHalfPlane ℂ] [ModularFormClass F 𝒮ℒ 0]
     (f g : F) : ∃ c : ℂ, ∀ z, f z - g z = c := by
-  obtain ⟨a, ha⟩ := levelOne_weight_zero_const f
-  obtain ⟨b, hb⟩ := levelOne_weight_zero_const g
+  obtain ⟨a, ha⟩ := ModularFormClass.levelOne_weight_zero_const f
+  obtain ⟨b, hb⟩ := ModularFormClass.levelOne_weight_zero_const g
   refine ⟨a - b, fun z => ?_⟩
   have h1 : f z = a := by simpa using congrFun ha z
   have h2 : g z = b := by simpa using congrFun hb z
