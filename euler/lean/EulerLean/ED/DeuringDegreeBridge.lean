@@ -194,7 +194,8 @@ theorem dual_mul_self (h : Realization ι dual) {x : Quaternion ℚ} (hx : QH x)
   obtain ⟨n, hn⟩ := Section73c.normSq_nat hx
   refine ⟨n, hn, ?_⟩
   rw [dual_eq_star h hx, ← h.mul _ _ (Section73a.QH_star hx) hx, Quaternion.star_mul_self, hn]
-  simpa using h.natCast n
+  convert h.natCast n using 2
+  all_goals (first | exact Quaternion.coe_natCast n | simp | rfl)
 
 /-- degree = reduced norm, CONDITIONAL on the realization hypotheses and injectivity of `ℕ → R`. -/
 theorem degree_eq_norm (h : Realization ι dual) (hinj : Function.Injective (Nat.cast : ℕ → R))
