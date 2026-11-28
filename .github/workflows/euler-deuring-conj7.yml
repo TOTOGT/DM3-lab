@@ -1,0 +1,21 @@
+name: Euler Deuring conjugacy p=7 (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringConjugacy7.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-conj7.yml
+permissions:
+  contents: read
+jobs:
+  deuringconj7:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringConjugacy7 DeuringConjugacy7.rhoH_mul DeuringConjugacy7.rhoH_det DeuringConjugacy7.B_det DeuringConjugacy7.intertwine DeuringConjugacy7.mat_named DeuringConjugacy7.rhoH_named DeuringConjugacy7.algebra_generated DeuringConjugacy7.uniqueness DeuringConjugacy7.count_six DeuringConjugacy7.classes12_E DeuringConjugacy7.classes12_H DeuringConjugacy7.kernel_two DeuringConjugacy7.pgl_336 DeuringConjugacy7.det_scale
