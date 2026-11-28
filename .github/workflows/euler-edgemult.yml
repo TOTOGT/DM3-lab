@@ -21,4 +21,4 @@ jobs:
     uses: ./.github/workflows/euler-proof-cache.yml
     with:
       targets: |
-        EdgeMultiplicity EdgeMultiplicity.negEnd_ne EdgeMultiplicity.residual_iff_neg EdgeMultiplicity.card_end_eq_two_mul_classes EdgeMultiplicity.card_cosetOrbits_mul_two EdgeCount.Tmat_eq_cosetOrbits
+        EdgeMultiplicity EdgeMultiplicity.card_end_eq_two_mul_card_residual EdgeMultiplicity.two_mul_card_cosetOrbits EdgeMultiplicity.card_cos_eq_twentyfour_mul_orbits EdgeMultiplicity.Tmat_eq_card_orbits
