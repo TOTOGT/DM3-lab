@@ -47,8 +47,13 @@ namespace DeuringDegreeBridge
 abbrev QH := Section71d.QH
 
 theorem QH_zero : QH (0 : Quaternion ℚ) := by
+  have o0 : (0 : Quaternion ℚ).re = 0 := by first | rfl | simp
+  have o1 : (0 : Quaternion ℚ).imI = 0 := by first | rfl | simp
+  have o2 : (0 : Quaternion ℚ).imJ = 0 := by first | rfl | simp
+  have o3 : (0 : Quaternion ℚ).imK = 0 := by first | rfl | simp
   show Section71c.H (0 : Quaternion ℚ).re (0 : Quaternion ℚ).imI (0 : Quaternion ℚ).imJ
     (0 : Quaternion ℚ).imK
+  rw [o0, o1, o2, o3]
   left
   exact ⟨0, 0, 0, 0, by simp, by simp, by simp, by simp⟩
 
@@ -89,30 +94,35 @@ theorem S_le_QH {x : Quaternion ℚ} (hx : x ∈ AddSubgroup.closure (Set.range 
   | add x y _ _ hx hy => exact QH_add hx hy
   | neg x _ hx => exact QH_neg hx
 
+/-- the quaternion units `i, j, k` as named constants (same literals as the private `qi, qj, qk`) -/
+def ui : Quaternion ℚ := ⟨0, 1, 0, 0⟩
+def uj : Quaternion ℚ := ⟨0, 0, 1, 0⟩
+def uk : Quaternion ℚ := ⟨0, 0, 0, 1⟩
+
 theorem QH_le_S {x : Quaternion ℚ} (hx : QH x) : x ∈ S := by
   have h1 : (1 : Quaternion ℚ) ∈ S := AddSubgroup.subset_closure ⟨1, map_one toHur⟩
-  have hi : (⟨0, 1, 0, 0⟩ : Quaternion ℚ) ∈ S :=
+  have hi : ui ∈ S :=
     AddSubgroup.subset_closure ⟨Iel, toHur_named.2.1⟩
-  have hj : (⟨0, 0, 1, 0⟩ : Quaternion ℚ) ∈ S :=
+  have hj : uj ∈ S :=
     AddSubgroup.subset_closure ⟨Jel, toHur_named.2.2.1⟩
-  have hk : (⟨0, 0, 0, 1⟩ : Quaternion ℚ) ∈ S :=
+  have hk : uk ∈ S :=
     AddSubgroup.subset_closure ⟨Kel, toHur_named.2.2.2.1⟩
   have hc : cHur ∈ S := AddSubgroup.subset_closure ⟨Cel, toHur_named.2.2.2.2⟩
   have key : ∀ p q r s : ℤ,
-      (p : ℤ) • (1 : Quaternion ℚ) + q • (⟨0, 1, 0, 0⟩ : Quaternion ℚ) + r • (⟨0, 0, 1, 0⟩ : Quaternion ℚ)
-        + s • (⟨0, 0, 0, 1⟩ : Quaternion ℚ) ∈ S := by
+      (p : ℤ) • (1 : Quaternion ℚ) + q • ui + r • uj
+        + s • uk ∈ S := by
     intro p q r s
     exact S.add_mem (S.add_mem (S.add_mem (S.zsmul_mem h1 p) (S.zsmul_mem hi q)) (S.zsmul_mem hj r))
       (S.zsmul_mem hk s)
   change Section71c.H x.re x.imI x.imJ x.imK at hx
   rcases hx with ⟨p, q, r, s, h0, h1', h2, h3⟩ | ⟨p, q, r, s, h0, h1', h2, h3⟩
-  · have e : x = (p : ℤ) • (1 : Quaternion ℚ) + q • (⟨0, 1, 0, 0⟩ : Quaternion ℚ)
-        + r • (⟨0, 0, 1, 0⟩ : Quaternion ℚ) + s • (⟨0, 0, 0, 1⟩ : Quaternion ℚ) := by
-      ext <;> simp [h0, h1', h2, h3]
+  · have e : x = (p : ℤ) • (1 : Quaternion ℚ) + q • ui
+        + r • uj + s • uk := by
+      ext <;> simp [h0, h1', h2, h3, ui, uj, uk]
     rw [e]; exact key p q r s
-  · have e : x = ((p : ℤ) • (1 : Quaternion ℚ) + q • (⟨0, 1, 0, 0⟩ : Quaternion ℚ)
-        + r • (⟨0, 0, 1, 0⟩ : Quaternion ℚ) + s • (⟨0, 0, 0, 1⟩ : Quaternion ℚ)) + (-1 : ℤ) • cHur := by
-      ext <;> simp [h0, h1', h2, h3, cHur] <;> ring
+  · have e : x = ((p : ℤ) • (1 : Quaternion ℚ) + q • ui
+        + r • uj + s • uk) + (-1 : ℤ) • cHur := by
+      ext <;> simp [h0, h1', h2, h3, cHur, ui, uj, uk] <;> ring
     rw [e]; exact S.add_mem (key p q r s) (S.zsmul_mem hc (-1))
 
 theorem span_units (x : Quaternion ℚ) : QH x ↔ x ∈ AddSubgroup.closure (Set.range toHur) :=
@@ -184,8 +194,7 @@ theorem dual_mul_self (h : Realization ι dual) {x : Quaternion ℚ} (hx : QH x)
   obtain ⟨n, hn⟩ := Section73c.normSq_nat hx
   refine ⟨n, hn, ?_⟩
   rw [dual_eq_star h hx, ← h.mul _ _ (Section73a.QH_star hx) hx, Quaternion.star_mul_self, hn]
-  have : (((n : ℚ)) : Quaternion ℚ) = (n : Quaternion ℚ) := by simp
-  rw [this, h.natCast n]
+  simpa using h.natCast n
 
 /-- degree = reduced norm, CONDITIONAL on the realization hypotheses and injectivity of `ℕ → R`. -/
 theorem degree_eq_norm (h : Realization ι dual) (hinj : Function.Injective (Nat.cast : ℕ → R))
