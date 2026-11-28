@@ -1,0 +1,21 @@
+name: Euler Deuring Frobenius (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringFrobenius.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-frobenius.yml
+permissions:
+  contents: read
+jobs:
+  deuringfrobenius:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringFrobenius DeuringFrobenius.dbl_formula DeuringFrobenius.neg_dbl DeuringFrobenius.frob_eq_negdbl DeuringFrobenius.onCurve_map DeuringFrobenius.map_addG DeuringFrobenius.frob_iter_eq
