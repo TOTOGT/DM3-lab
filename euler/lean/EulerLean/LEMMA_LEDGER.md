@@ -309,3 +309,11 @@ File `euler/lean/EulerLean/ED/HurwitzClassNumber.lean` (imports `Stage73d` only)
 ### CI result for HurwitzClassNumber, 2026-11-28 (run #1, commit e901567)
 
 [Run 46178623312](https://github.com/TOTOGT/DM3-lab/actions/runs/46178623312), workflow `Euler Hurwitz class number one (Lean)`, FAILED in 2m 6s (read from the job log in the browser). Four declarations compiled with axioms exactly `[propext, Classical.choice, Quot.sound]`: `coord_half`, `cover_half`, `star_RIdeal`, `left_min_gen`. `frac_right_principal` failed with one error at line 139, in the proof that the rational scalar `c` is nonzero as a quaternion (coercion mismatch: `↑c = 0` against `↑c = 0`, same printed type), so it showed `sorryAx`. The sharp covering bound and left-ideal principality are therefore compiled; the fractional-ideal statement is not yet. Repair: prove `(c : Quaternion ℚ) ≠ 0` through `Quaternion.re` (`congrArg Quaternion.re` then `simpa`). The repaired version is UNTESTED until it runs.
+
+### HurwitzClassNumber: CI green, 2026-11-28 (run #4, commit 2c44ac3)
+
+[Run 46180326964](https://github.com/TOTOGT/DM3-lab/actions/runs/46180326964), workflow `Euler Hurwitz class number one (Lean)`, completed successfully in 2m 22s. The declaration gate (allowed axioms `{Classical.choice, Quot.sound, propext}`) reported `ok: true` for all five targets and overall. The axiom lists of `coord_half`, `cover_half` and `star_RIdeal` were read in the job log as exactly `[propext, Classical.choice, Quot.sound]`; the other two passed the same gate (the log view was truncated before their lists). Run history: #1 (e901567) failed at line 139, `c ≠ 0` coercion; #2 (3e977c4) failed, `Unknown constant Quaternion.re`; #3 (c45e2cf) failed, `re 0` not reduced to `0` at line 140; #4 (2c44ac3) green.
+
+LEAN-KERNEL (standard axioms, gate-enforced): `HurwitzClassNumber.coord_half`, `cover_half` (sharp covering N(x - q) ≤ 1/2), `star_RIdeal`, `left_min_gen` (nonzero integral left ideals are principal), `frac_right_principal` (nonzero fractional right ideals of the Hurwitz order are principal, I = gH). With `Section73d.min_gen` this is Hurwitz right class number one, elementary part.
+
+Still open: the step from ideals to the adelic double quotient (3.5), Jacquet-Langlands, Ramanujan-Petersson, `RPEigen`. Nothing here changes `HPrime204Restricted` or `H31gt3A`.
