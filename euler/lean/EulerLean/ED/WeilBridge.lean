@@ -5,7 +5,7 @@ import FibrePushforward
 /-!
 # WeilBridge.lean   (UNTESTED until CI: no Lean toolchain was available when this was written)
 
-Conditional algebraic bridge between a Weil-pairing-derived +/-1 labelling of level structures and the
+Conditional algebraic bridge between a Weil-pairing-derived ±1 labelling of level structures and the
 quaternionic label `SectionA4k.chiY` (the Legendre symbol of the determinant of a lift to GL2(F_p)).
 Builds on `WeilPairingAlg` (kernel-checked on main: `MulAltPairing`, `E_formula`, `E_det`, `pw_*`).
 
