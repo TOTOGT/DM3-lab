@@ -112,7 +112,9 @@ theorem two_C_eq_negS (hI : I * I = -1) (hJ : J * J = -1) (hK : K * K = -1)
       rw [hA3] at h3
       exact (by norm_num : (8 : R) ≠ 0) h3
   have hfac : (V - 2) * (V * V + 2 * V + 4) = 0 := by
-    have e : (V - 2) * (V * V + 2 * V + 4) = V * V * V - 8 := by noncomm_ring
+    have e : (V - 2) * (V * V + 2 * V + 4) = V * V * V - 8 := by
+      noncomm_ring
+      norm_num [zsmul_eq_mul]
     rw [e, hV3]; simp
   rcases mul_eq_zero.mp hfac with h | h
   · have hV2 : V = 2 := sub_eq_zero.mp h
