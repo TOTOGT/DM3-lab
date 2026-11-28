@@ -40,10 +40,13 @@ theorem actPt_comp (h1 : AdmK u1 s1 t1) (h2 : AdmK u2 s2 t2) (h3 : AdmK u3 s3 t3
     · linear_combination (-(u1 * s2 * s1)) * (two_zero (K := K))
     · linear_combination t2 * h1.hu
 
+/-- `actHom` viewed in the ring `AddMonoid.End`. -/
+def aE (h : AdmK u1 s1 t1) : AddMonoid.End (E K).Point := actHom h
+
 theorem mulHom (h1 : AdmK u1 s1 t1) (h2 : AdmK u2 s2 t2) (h3 : AdmK u3 s3 t3)
     (e1 : u3 = u1 * u2) (e2 : s3 = u1 * s2 + s1) (e3 : t3 = t1 + t2 + u1 ^ 2 * s1 * s2 ^ 2) :
-    (actHom h1 : AddMonoid.End (E K).Point) * actHom h2 = actHom h3 := by
-  ext P
+    aE h1 * aE h2 = aE h3 := by
+  refine AddMonoidHom.ext fun P => ?_
   exact actPt_comp h1 h2 h3 e1 e2 e3 P
 
 theorem actPt_Z (h : AdmK (1 : K) 0 1) (P : (E K).Point) : actPt h P = -P := by
@@ -100,148 +103,148 @@ lemma admE (hω : ω ^ 2 + ω + 1 = 0) : AdmK (1 : K) (0) (0) :=
   ⟨by ring, by ring, by ring⟩
 
 lemma mulII (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admI hω) : AddMonoid.End (E K).Point) * actHom (admI hω) = actHom (admZ hω) :=
+    aE (admI hω) * aE (admI hω) = aE (admZ hω) :=
   mulHom _ _ _ (by ring) (by linear_combination (-1) * (two_zero (K := K))) (by linear_combination (-2) * hω + (ω + 1) * (two_zero (K := K)))
 
 lemma mulJJ (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admJ hω) : AddMonoid.End (E K).Point) * actHom (admJ hω) = actHom (admZ hω) :=
+    aE (admJ hω) * aE (admJ hω) = aE (admZ hω) :=
   mulHom _ _ _ (by ring) (by linear_combination (-ω) * (two_zero (K := K))) (by linear_combination (-ω - 1) * hω + (ω + 1) * (two_zero (K := K)))
 
 lemma mulKK (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admK hω) : AddMonoid.End (E K).Point) * actHom (admK hω) = actHom (admZ hω) :=
+    aE (admK hω) * aE (admK hω) = aE (admZ hω) :=
   mulHom _ _ _ (by ring) (by linear_combination (-2) * hω + (ω + 1) * (two_zero (K := K))) (by linear_combination (-ω^4 + ω^3 - ω - 1) * hω + (ω + 1) * (two_zero (K := K)))
 
 lemma mulIJ (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admI hω) : AddMonoid.End (E K).Point) * actHom (admJ hω) = actHom (admK hω) :=
+    aE (admI hω) * aE (admJ hω) = aE (admK hω) :=
   mulHom _ _ _ (by ring) (by linear_combination (1) * hω + (-ω - 1) * (two_zero (K := K))) (by linear_combination (-2) * hω + (ω + 1) * (two_zero (K := K)))
 
 lemma mulJK (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admJ hω) : AddMonoid.End (E K).Point) * actHom (admK hω) = actHom (admI hω) :=
+    aE (admJ hω) * aE (admK hω) = aE (admI hω) :=
   mulHom _ _ _ (by ring) (by linear_combination (-1) * hω + (1) * (two_zero (K := K))) (by linear_combination (-ω^3 + ω^2 - 2) * hω + (ω + 1) * (two_zero (K := K)))
 
 lemma mulKI (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admK hω) : AddMonoid.End (E K).Point) * actHom (admI hω) = actHom (admJ hω) :=
+    aE (admK hω) * aE (admI hω) = aE (admJ hω) :=
   mulHom _ _ _ (by ring) (by linear_combination (-1) * hω + (ω) * (two_zero (K := K))) (by linear_combination (-2) * hω + (ω + 1) * (two_zero (K := K)))
 
 lemma mulJI (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admJ hω) : AddMonoid.End (E K).Point) * actHom (admI hω) = actHom (admX hω) :=
+    aE (admJ hω) * aE (admI hω) = aE (admX hω) :=
   mulHom _ _ _ (by ring) (by linear_combination (1) * hω + (-ω - 1) * (two_zero (K := K))) (by linear_combination (-2) * hω + (ω + 1) * (two_zero (K := K)))
 
 lemma mulZK (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admZ hω) : AddMonoid.End (E K).Point) * actHom (admK hω) = actHom (admX hω) :=
+    aE (admZ hω) * aE (admK hω) = aE (admX hω) :=
   mulHom _ _ _ (by ring) (by ring) (by linear_combination (-1) * hω + (ω) * (two_zero (K := K)))
 
 lemma mulKJ (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admK hω) : AddMonoid.End (E K).Point) * actHom (admJ hω) = actHom (admY1 hω) :=
+    aE (admK hω) * aE (admJ hω) = aE (admY1 hω) :=
   mulHom _ _ _ (by ring) (by linear_combination (-1) * hω + (1) * (two_zero (K := K))) (by linear_combination (-ω^2 + ω - 2) * hω + (ω + 1) * (two_zero (K := K)))
 
 lemma mulZI (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admZ hω) : AddMonoid.End (E K).Point) * actHom (admI hω) = actHom (admY1 hω) :=
+    aE (admZ hω) * aE (admI hω) = aE (admY1 hω) :=
   mulHom _ _ _ (by ring) (by ring) (by linear_combination (-1) * hω + (ω) * (two_zero (K := K)))
 
 lemma mulIK (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admI hω) : AddMonoid.End (E K).Point) * actHom (admK hω) = actHom (admY2 hω) :=
+    aE (admI hω) * aE (admK hω) = aE (admY2 hω) :=
   mulHom _ _ _ (by ring) (by linear_combination (-1) * hω + (ω) * (two_zero (K := K))) (by linear_combination (-ω^2 + ω - 2) * hω + (ω + 1) * (two_zero (K := K)))
 
 lemma mulZJ (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admZ hω) : AddMonoid.End (E K).Point) * actHom (admJ hω) = actHom (admY2 hω) :=
+    aE (admZ hω) * aE (admJ hω) = aE (admY2 hω) :=
   mulHom _ _ _ (by ring) (by ring) (by linear_combination (-1) * hω + (ω) * (two_zero (K := K)))
 
 lemma mulCC (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admC hω) : AddMonoid.End (E K).Point) * actHom (admC hω) = actHom (admW2 hω) :=
+    aE (admC hω) * aE (admC hω) = aE (admW2 hω) :=
   mulHom _ _ _ (by ring) (by ring) (by ring)
 
 lemma mulW2C (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admW2 hω) : AddMonoid.End (E K).Point) * actHom (admC hω) = actHom (admE hω) :=
+    aE (admW2 hω) * aE (admC hω) = aE (admE hω) :=
   mulHom _ _ _ (by linear_combination (1 - ω) * hω) (by ring) (by ring)
 
 lemma mulCI (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admC hω) : AddMonoid.End (E K).Point) * actHom (admI hω) = actHom (admCI hω) :=
+    aE (admC hω) * aE (admI hω) = aE (admCI hω) :=
   mulHom _ _ _ (by ring) (by ring) (by ring)
 
 lemma mulJC (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admJ hω) : AddMonoid.End (E K).Point) * actHom (admC hω) = actHom (admCI hω) :=
+    aE (admJ hω) * aE (admC hω) = aE (admCI hω) :=
   mulHom _ _ _ (by ring) (by ring) (by ring)
 
 lemma mulCJ (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admC hω) : AddMonoid.End (E K).Point) * actHom (admJ hω) = actHom (admCJ hω) :=
+    aE (admC hω) * aE (admJ hω) = aE (admCJ hω) :=
   mulHom _ _ _ (by ring) (by ring) (by ring)
 
 lemma mulKC (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admK hω) : AddMonoid.End (E K).Point) * actHom (admC hω) = actHom (admCJ hω) :=
+    aE (admK hω) * aE (admC hω) = aE (admCJ hω) :=
   mulHom _ _ _ (by ring) (by ring) (by ring)
 
 lemma mulCK (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admC hω) : AddMonoid.End (E K).Point) * actHom (admK hω) = actHom (admCK hω) :=
+    aE (admC hω) * aE (admK hω) = aE (admCK hω) :=
   mulHom _ _ _ (by ring) (by linear_combination (1 - ω) * hω) (by ring)
 
 lemma mulIC (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admI hω) : AddMonoid.End (E K).Point) * actHom (admC hω) = actHom (admCK hω) :=
+    aE (admI hω) * aE (admC hω) = aE (admCK hω) :=
   mulHom _ _ _ (by ring) (by ring) (by ring)
 
 theorem actHom_Z (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admZ hω) : AddMonoid.End (E K).Point) = -1 := by
-  ext P
-  first | exact actPt_Z (admZ hω) P | simpa using actPt_Z (admZ hω) P
+    aE (admZ hω) = -1 := by
+  refine AddMonoidHom.ext fun P => ?_
+  first | exact actPt_Z (admZ hω) P | simpa [aE] using actPt_Z (admZ hω) P
 
 theorem actHom_E (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admE hω) : AddMonoid.End (E K).Point) = 1 := by
-  ext P
-  first | exact actPt_E (admE hω) P | simpa using actPt_E (admE hω) P
+    aE (admE hω) = 1 := by
+  refine AddMonoidHom.ext fun P => ?_
+  first | exact actPt_E (admE hω) P | simpa [aE] using actPt_E (admE hω) P
 
 theorem relII (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admI hω) : AddMonoid.End (E K).Point) * actHom (admI hω) = -1 := by
+    aE (admI hω) * aE (admI hω) = -1 := by
   rw [mulII hω, actHom_Z hω]
 
 theorem relJJ (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admJ hω) : AddMonoid.End (E K).Point) * actHom (admJ hω) = -1 := by
+    aE (admJ hω) * aE (admJ hω) = -1 := by
   rw [mulJJ hω, actHom_Z hω]
 
 theorem relKK (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admK hω) : AddMonoid.End (E K).Point) * actHom (admK hω) = -1 := by
+    aE (admK hω) * aE (admK hω) = -1 := by
   rw [mulKK hω, actHom_Z hω]
 
 theorem relIJ (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admI hω) : AddMonoid.End (E K).Point) * actHom (admJ hω) = actHom (admK hω) :=
+    aE (admI hω) * aE (admJ hω) = aE (admK hω) :=
   mulIJ hω
 
 theorem relJK (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admJ hω) : AddMonoid.End (E K).Point) * actHom (admK hω) = actHom (admI hω) :=
+    aE (admJ hω) * aE (admK hω) = aE (admI hω) :=
   mulJK hω
 
 theorem relKI (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admK hω) : AddMonoid.End (E K).Point) * actHom (admI hω) = actHom (admJ hω) :=
+    aE (admK hω) * aE (admI hω) = aE (admJ hω) :=
   mulKI hω
 
 theorem relJI (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admJ hω) : AddMonoid.End (E K).Point) * actHom (admI hω) = -actHom (admK hω) := by
+    aE (admJ hω) * aE (admI hω) = -aE (admK hω) := by
   rw [mulJI hω, ← mulZK hω, actHom_Z hω, neg_mul, one_mul]
 
 theorem relKJ (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admK hω) : AddMonoid.End (E K).Point) * actHom (admJ hω) = -actHom (admI hω) := by
+    aE (admK hω) * aE (admJ hω) = -aE (admI hω) := by
   rw [mulKJ hω, ← mulZI hω, actHom_Z hω, neg_mul, one_mul]
 
 theorem relIK (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admI hω) : AddMonoid.End (E K).Point) * actHom (admK hω) = -actHom (admJ hω) := by
+    aE (admI hω) * aE (admK hω) = -aE (admJ hω) := by
   rw [mulIK hω, ← mulZJ hω, actHom_Z hω, neg_mul, one_mul]
 
 theorem relC3 (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admC hω) : AddMonoid.End (E K).Point) * actHom (admC hω) * actHom (admC hω) = 1 := by
+    aE (admC hω) * aE (admC hω) * aE (admC hω) = 1 := by
   rw [mulCC hω, mulW2C hω, actHom_E hω]
 
 theorem relCI (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admC hω) : AddMonoid.End (E K).Point) * actHom (admI hω) =
-      actHom (admJ hω) * actHom (admC hω) := by
+    aE (admC hω) * aE (admI hω) =
+      aE (admJ hω) * aE (admC hω) := by
   rw [mulCI hω, mulJC hω]
 
 theorem relCJ (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admC hω) : AddMonoid.End (E K).Point) * actHom (admJ hω) =
-      actHom (admK hω) * actHom (admC hω) := by
+    aE (admC hω) * aE (admJ hω) =
+      aE (admK hω) * aE (admC hω) := by
   rw [mulCJ hω, mulKC hω]
 
 theorem relCK (hω : ω ^ 2 + ω + 1 = 0) :
-    (actHom (admC hω) : AddMonoid.End (E K).Point) * actHom (admK hω) =
-      actHom (admI hω) * actHom (admC hω) := by
+    aE (admC hω) * aE (admK hω) =
+      aE (admI hω) * aE (admC hω) := by
   rw [mulCK hω, mulIC hω]
 
 end
