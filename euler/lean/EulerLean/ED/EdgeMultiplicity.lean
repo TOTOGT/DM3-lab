@@ -1,154 +1,143 @@
 import UnitEndpointOrbits
 
 /-!
-# EdgeMultiplicity.lean   (UNTESTED: not compiled anywhere; CI is the only compiler)
+UNTESTED DRAFT v3 (2026-11-25). NOT in any repository. Nothing here has been compiled.
+Finite algebra only. No geometric or spectral content. RPEigen stays OPEN.
 
-Finite algebra only.  No use of `RPEigen`; no spectral or geometric input.
+Base for names and signatures: DM3-lab main b164de7 (read verbatim from
+EDc11.lean, UnitEndpointOrbits.lean, VertexDoubleOrbit.lean, StageA3a2.lean, StageA3a3.lean).
 
-## Hand derivation
-Fix p, a splitting (xs,ys), l with p ∤ l (so l ≠ 0), and g h : PGL₂(F_p).
-(a) By `EdgeUnitOrbits.residual_iff` and `rho_eq_one_iff` (ker ρ = {1, negOne}), for exact endpoints a b :
-      residualSetoid.r a b  ↔  b = a ∨ b = -a          (qv negOne = -1).
-(b) a ↦ -a preserves NEnd: `leftAct` with u = negOne gives -a ∈ Hn l and rhoT(-a) = ρ(negOne)·rhoT a = rhoT a.
-(c) -a ≠ a, since normSq a = l ≠ 0 forces a ≠ 0 (and char 0).
-(d) So every residual class has exactly the two elements {a, -a};  Nat.card NEnd = 2 · #classes.
-(e) `orbitEquiv`: #classes (exact, residual) = #classes (coset endpoints, all 24 units).
-Hence   #(NCos / HurU) * 2 = #NEnd = Nmat,   i.e.  #(NCos / HurU) = Tmat i j  (the matrix coefficient of T_l).
-The geometric reading "edge multiplicity = unit orbit of coset endpoints" then equals the Hecke coefficient as a number.
-(No freeness of the full 24-element unit action is needed: it is carried by orbitEquiv and ker ρ = {±1}.)
+What this file is meant to establish (read against the code, not the names):
+  (T0) Tmat_eq_card_orbits : (Tmat i j : ℚ) = number of left-unit orbits on NCos (rep i) (rep j).
+       In particular the matrix entry N_ij / 2 is a natural number.
+  (T1) two_mul_card_cosetOrbits : 2 * #orbits = #NEnd.
+  (T2) card_cos_eq_twentyfour_mul_orbits : #NCos = 24 * #orbits.
+Route: the kernel of rho acts freely on NEnd by left multiplication; its orbits are the residual
+classes (residual_iff); so NEnd ≃ (residual classes) × ker rho (no Finite hypothesis needed);
+card_ker = 2; orbitEquiv identifies residual classes with unit orbits on NCos; card_cos_eq gives 12.
 
-## Not established
-No identification of Y_p with supersingular curves, nothing about eigenvalues / RPEigen / Ramanujan bounds.
+Design choices taken from the two earlier drafts:
+  * from v2: the equivalence Quotient × ker ≃ NEnd (no Finite hypothesis, no sigma-sum);
+  * from v1: the explicit target statements T1, T2 and their derivations.
+Dropped: the `GeomModel` / `CLSpectralBound` interface of v1 (see the report: with V := Y it is
+satisfiable by the identity, so it does not separate geometry from the conclusion).
 
-## Mathlib names NOT checked (no toolchain)
-Nat.card_eq_two_iff, Nat.card_sigma, Equiv.sigmaFiberEquiv, Set.Finite.subtype, Fintype.ofFinite,
-Quotient.exact/Quotient.sound usage, `Nat.card_congr`.  Expect to repair against the compiler.
+Names used that already appear in CI-compiled repo files: Nat.card_prod, Nat.card_congr,
+Equiv.ofBijective, Quotient.out_eq, Quotient.exact, Quotient.sound, mul_right_cancel.
+Names NOT re-checked: MonoidHom.mem_ker (standard), mul_right_cancel₀ (v2 reports it read in Defs.lean).
 -/
 
 namespace EdgeMultiplicity
 
 open SectionA3a2 SectionA3a3 EdgeCount EdgeUnitOrbits
 
+/-- `qv` is injective on `HurU` (it is the coercion to the unit's value). -/
+theorem qv_inj {u v : HurU} (huv : qv u = qv v) : u = v :=
+  Subtype.ext (Units.ext huv)
+
 variable (p : ℕ) [Fact p.Prime] (h2 : (2 : ZMod p) ≠ 0)
   (xs ys : ZMod p) (hxy : xs ^ 2 + ys ^ 2 = -1)
   (l : ℕ) (hpl : ¬ p ∣ l) (g h : SectionA2.PGL2 p)
 
-theorem qv_negOne : qv negOne = (-1 : Quaternion ℚ) := by
-  simp [qv, negOne]
+include h2 hxy hpl
 
-include hpl in
-/-- negation on exact endpoints -/
-def negEnd (a : NEnd p xs ys l g h) : NEnd p xs ys l g h :=
-  ⟨qv negOne * a.val, by
-    have hact := leftAct p h2 xs ys hxy negOne l hpl a.property.1
-    refine ⟨hact.1, ?_⟩
-    rw [hact.2, (rho_eq_one_iff p h2 xs ys hxy negOne).mpr (Or.inr rfl), one_mul]
-    exact a.property.2⟩
-
-include hpl in
-theorem negEnd_val (a : NEnd p xs ys l g h) :
-    (negEnd p h2 xs ys hxy l hpl g h a).val = -a.val := by
-  simp [negEnd, qv_negOne]
-
-include hpl in
-theorem negEnd_ne (a : NEnd p xs ys l g h) : negEnd p h2 xs ys hxy l hpl g h a ≠ a := by
-  intro heq
-  have hv := congrArg Subtype.val heq
-  rw [negEnd_val] at hv
-  have h0 : a.val = 0 := by
-    have e0 := congrArg Quaternion.re hv
-    have e1 := congrArg Quaternion.imI hv
-    have e2 := congrArg Quaternion.imJ hv
-    have e3 := congrArg Quaternion.imK hv
-    simp only [Quaternion.neg_re, Quaternion.neg_imI, Quaternion.neg_imJ, Quaternion.neg_imK] at e0 e1 e2 e3
-    ext <;> simp <;> linarith
+/-- Every exact endpoint is nonzero: its norm is `l ≠ 0` because `¬ p ∣ l`. -/
+theorem val_ne_zero (a : NEnd p xs ys l g h) : a.val ≠ 0 := by
+  intro h0
   have hn := a.property.1.2
   rw [h0, map_zero] at hn
-  have hl : (l : ℚ) ≠ 0 := by
-    have : l ≠ 0 := fun h0' => hpl (h0' ▸ dvd_zero p)
-    exact_mod_cast this
-  exact hl hn.symm
+  have hl : l = 0 := by exact_mod_cast hn.symm
+  exact hpl (by rw [hl]; exact dvd_zero p)
 
-include hpl in
-theorem residual_iff_neg (a b : NEnd p xs ys l g h) :
-    (residualSetoid p xs ys l g h).r a b ↔ b = a ∨ b = negEnd p h2 xs ys hxy l hpl g h a := by
-  rw [residual_iff p h2 xs ys hxy l hpl g h a b]
-  constructor
-  · rintro ⟨u, hu, hb⟩
-    rcases (rho_eq_one_iff p h2 xs ys hxy u).mp hu with rfl | rfl
-    · left; apply Subtype.ext; simpa [qv] using hb.symm
-    · right; apply Subtype.ext; rw [negEnd_val, ← hb, qv_negOne]; simp
-  · rintro (rfl | rfl)
-    · exact ⟨1, map_one _, by simp [qv]⟩
-    · exact ⟨negOne, (rho_eq_one_iff p h2 xs ys hxy negOne).mpr (Or.inr rfl),
-        by rw [negEnd_val, qv_negOne]; simp⟩
+/-- Left multiplication by a kernel unit preserves exact endpoints. -/
+noncomputable def actKer (u : (SectionA3a2.rho p h2 xs ys hxy).ker)
+    (a : NEnd p xs ys l g h) : NEnd p xs ys l g h :=
+  ⟨qv (u : HurU) * a.val,
+    (leftAct p h2 xs ys hxy (u : HurU) l hpl a.property.1).1,
+    by
+      have hact := (leftAct p h2 xs ys hxy (u : HurU) l hpl a.property.1).2
+      have hu : SectionA3a2.rho p h2 xs ys hxy (u : HurU) = 1 := MonoidHom.mem_ker.1 u.2
+      rw [hact, hu, one_mul]
+      exact a.property.2⟩
 
-instance finite_NEnd : Finite (NEnd p xs ys l g h) := by
-  haveI : Finite (Section75a.Hn l) := (Section77a.Hn_finite l).to_subtype
-  exact Finite.of_injective
-    (fun a : NEnd p xs ys l g h => (⟨a.val, a.property.1⟩ : Section75a.Hn l))
-    (fun a b e => Subtype.ext (congrArg Subtype.val e))
+/-- The pairing (residual class, kernel element) ↦ exact endpoint, using the chosen representative. -/
+noncomputable def kerOrbit :
+    Quotient (residualSetoid p xs ys l g h) × (SectionA3a2.rho p h2 xs ys hxy).ker →
+      NEnd p xs ys l g h :=
+  fun x => actKer p h2 xs ys hxy l hpl g h x.2 (Quotient.out x.1)
 
-include hpl in
-/-- Each residual class has exactly two elements, so #NEnd = 2 · #classes. -/
-theorem card_end_eq_two_mul_classes :
+theorem kerOrbit_injective : Function.Injective (kerOrbit p h2 xs ys hxy l hpl g h) := by
+  rintro ⟨q, u⟩ ⟨q', u'⟩ heq
+  have heq' : actKer p h2 xs ys hxy l hpl g h u (Quotient.out q)
+      = actKer p h2 xs ys hxy l hpl g h u' (Quotient.out q') := heq
+  have e1 : Quotient.mk (residualSetoid p xs ys l g h) (Quotient.out q) =
+      Quotient.mk _ (actKer p h2 xs ys hxy l hpl g h u (Quotient.out q)) :=
+    Quotient.sound ⟨(u : HurU), rfl⟩
+  have e2 : Quotient.mk (residualSetoid p xs ys l g h) (Quotient.out q') =
+      Quotient.mk _ (actKer p h2 xs ys hxy l hpl g h u' (Quotient.out q')) :=
+    Quotient.sound ⟨(u' : HurU), rfl⟩
+  have hq : q = q' := by
+    calc q = Quotient.mk (residualSetoid p xs ys l g h) (Quotient.out q) := (Quotient.out_eq q).symm
+      _ = Quotient.mk _ (actKer p h2 xs ys hxy l hpl g h u (Quotient.out q)) := e1
+      _ = Quotient.mk _ (actKer p h2 xs ys hxy l hpl g h u' (Quotient.out q')) := by rw [heq']
+      _ = Quotient.mk (residualSetoid p xs ys l g h) (Quotient.out q') := e2.symm
+      _ = q' := Quotient.out_eq q'
+  have ho : Quotient.out q' = Quotient.out q := by rw [hq]
+  rw [ho] at heq'
+  have hv : qv (u : HurU) * (Quotient.out q).val = qv (u' : HurU) * (Quotient.out q).val :=
+    congrArg Subtype.val heq'
+  have hcancel := mul_right_cancel₀ (val_ne_zero p h2 xs ys hxy l hpl g h (Quotient.out q)) hv
+  exact Prod.ext hq (Subtype.ext (qv_inj hcancel))
+
+theorem kerOrbit_surjective : Function.Surjective (kerOrbit p h2 xs ys hxy l hpl g h) := by
+  intro a
+  have hr : (residualSetoid p xs ys l g h).r
+      (Quotient.out (Quotient.mk (residualSetoid p xs ys l g h) a)) a :=
+    Quotient.exact (Quotient.out_eq (Quotient.mk (residualSetoid p xs ys l g h) a))
+  obtain ⟨u, hu1, hu2⟩ := (residual_iff p h2 xs ys hxy l hpl g h _ _).1 hr
+  exact ⟨(Quotient.mk _ a, ⟨u, MonoidHom.mem_ker.2 hu1⟩), Subtype.ext hu2⟩
+
+/-- `#NEnd = 2 * #(residual classes)`. No finiteness hypothesis. -/
+theorem card_end_eq_two_mul_card_residual :
     Nat.card (NEnd p xs ys l g h) =
       2 * Nat.card (Quotient (residualSetoid p xs ys l g h)) := by
-  classical
-  haveI : Fintype (Quotient (residualSetoid p xs ys l g h)) := Fintype.ofFinite _
-  have hfib : ∀ q : Quotient (residualSetoid p xs ys l g h),
-      Nat.card {a : NEnd p xs ys l g h // Quotient.mk _ a = q} = 2 := by
-    intro q
-    induction q using Quotient.inductionOn with
-    | h a =>
-      rw [Nat.card_eq_two_iff]
-      refine ⟨⟨a, rfl⟩, ⟨negEnd p h2 xs ys hxy l hpl g h a, ?_⟩, ?_, ?_⟩
-      · exact Quotient.sound ((residual_iff_neg p h2 xs ys hxy l hpl g h a _).mpr (Or.inr rfl)) |>.symm
-      · intro e; exact negEnd_ne p h2 xs ys hxy l hpl g h a (congrArg Subtype.val e).symm
-      · ext ⟨b, hb⟩
-        simp only [Set.mem_insert_iff, Set.mem_singleton_iff, Set.mem_univ, iff_true]
-        have hr := (residual_iff_neg p h2 xs ys hxy l hpl g h a b).mp (Quotient.exact hb).symm
-        rcases hr with rfl | rfl
-        · left; rfl
-        · right; rfl
-  calc Nat.card (NEnd p xs ys l g h)
-      = Nat.card (Σ q : Quotient (residualSetoid p xs ys l g h),
-          {a : NEnd p xs ys l g h // Quotient.mk _ a = q}) :=
-        Nat.card_congr (Equiv.sigmaFiberEquiv (Quotient.mk (residualSetoid p xs ys l g h))).symm
-    _ = ∑ q : Quotient (residualSetoid p xs ys l g h),
-          Nat.card {a : NEnd p xs ys l g h // Quotient.mk _ a = q} := Nat.card_sigma
-    _ = 2 * Nat.card (Quotient (residualSetoid p xs ys l g h)) := by
-        simp [hfib, Finset.sum_const, Nat.card_eq_fintype_card, mul_comm]
+  have e := Equiv.ofBijective _
+    ⟨kerOrbit_injective p h2 xs ys hxy l hpl g h, kerOrbit_surjective p h2 xs ys hxy l hpl g h⟩
+  rw [← Nat.card_congr e, Nat.card_prod, SectionA3a2.card_ker p h2 xs ys hxy, mul_comm]
 
-include hpl in
-/-- EDGE MULTIPLICITY: (number of Hurwitz-unit orbits of coset endpoints) * 2 = #NEnd. -/
-theorem card_cosetOrbits_mul_two :
-    Nat.card (Quotient (cosetSetoid p h2 xs ys hxy l g h)) * 2 =
+/-- (T1) `2 * #(unit orbits on NCos) = #NEnd`. -/
+theorem two_mul_card_cosetOrbits :
+    2 * Nat.card (Quotient (cosetSetoid p h2 xs ys hxy l g h)) =
       Nat.card (NEnd p xs ys l g h) := by
-  rw [card_end_eq_two_mul_classes p h2 xs ys hxy l hpl g h,
-    ← Nat.card_congr (orbitEquiv p h2 xs ys hxy l hpl g h)]
+  rw [card_end_eq_two_mul_card_residual p h2 xs ys hxy l hpl g h,
+    Nat.card_congr (orbitEquiv p h2 xs ys hxy l hpl g h)]
+
+/-- (T2) `#NCos = 24 * #(unit orbits on NCos)`. -/
+theorem card_cos_eq_twentyfour_mul_orbits :
+    Nat.card (NCos p h2 xs ys hxy l g h) =
+      24 * Nat.card (Quotient (cosetSetoid p h2 xs ys hxy l g h)) := by
+  have h1 := card_cos_eq p h2 xs ys hxy l hpl g h
+  have h3 := two_mul_card_cosetOrbits p h2 xs ys hxy l hpl g h
+  omega
+
+/-- (T0) The Hecke matrix entry is the number of unit orbits (so it is a natural number). -/
+theorem Tmat_eq_card_orbits (i j : Y p h2 xs ys hxy) :
+    Tmat p h2 xs ys hxy l i j =
+      ((Nat.card (Quotient (cosetSetoid p h2 xs ys hxy l
+        (rep p h2 xs ys hxy i) (rep p h2 xs ys hxy j))) : ℕ) : ℚ) := by
+  have h1 := two_mul_card_cosetOrbits p h2 xs ys hxy l hpl
+    (rep p h2 xs ys hxy i) (rep p h2 xs ys hxy j)
+  have h1' : (2 : ℚ) * ((Nat.card (Quotient (cosetSetoid p h2 xs ys hxy l
+        (rep p h2 xs ys hxy i) (rep p h2 xs ys hxy j))) : ℕ) : ℚ) =
+      ((Nat.card (NEnd p xs ys l (rep p h2 xs ys hxy i) (rep p h2 xs ys hxy j)) : ℕ) : ℚ) := by
+    exact_mod_cast h1
+  unfold Tmat Nmat
+  rw [← h1']
   ring
 
 end EdgeMultiplicity
 
-namespace EdgeCount
-variable (p : ℕ) [Fact p.Prime] (h2 : (2 : ZMod p) ≠ 0) (xs ys : ZMod p) (hxy : xs ^ 2 + ys ^ 2 = -1)
-
-/-- The matrix coefficient Tmat i j equals the number of unit orbits of coset endpoints. -/
-theorem Tmat_eq_cosetOrbits (l : ℕ) (hpl : ¬ p ∣ l) (i j : Y p h2 xs ys hxy) :
-    Tmat p h2 xs ys hxy l i j =
-      (Nat.card (Quotient (EdgeUnitOrbits.cosetSetoid p h2 xs ys hxy l
-        (rep p h2 xs ys hxy i) (rep p h2 xs ys hxy j))) : ℚ) := by
-  have h := EdgeMultiplicity.card_cosetOrbits_mul_two p h2 xs ys hxy l hpl
-    (rep p h2 xs ys hxy i) (rep p h2 xs ys hxy j)
-  unfold Tmat Nmat
-  rw [← h]
-  push_cast
-  ring
-end EdgeCount
-
-#print axioms EdgeMultiplicity.negEnd_ne
-#print axioms EdgeMultiplicity.residual_iff_neg
-#print axioms EdgeMultiplicity.card_end_eq_two_mul_classes
-#print axioms EdgeMultiplicity.card_cosetOrbits_mul_two
-#print axioms EdgeCount.Tmat_eq_cosetOrbits
+#print axioms EdgeMultiplicity.card_end_eq_two_mul_card_residual
+#print axioms EdgeMultiplicity.two_mul_card_cosetOrbits
+#print axioms EdgeMultiplicity.card_cos_eq_twentyfour_mul_orbits
+#print axioms EdgeMultiplicity.Tmat_eq_card_orbits
