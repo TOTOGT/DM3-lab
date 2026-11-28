@@ -193,7 +193,7 @@ theorem ytab_dom : ytab.map Prod.fst = F64list := by decide +kernel
 
 theorem ytab_sol : ∀ x ∈ F64list, gsq (ysol x) ^^^ ysol x = cube x := by decide +kernel
 
-theorem ytab_sol' : ∀ x ∈ F64list, gsq (ysol x ^^^ 1) ^^^ (ysol x ^^^ 1) = cube x := by decide +kernel
+theorem ytab_sol_flip : ∀ x ∈ F64list, gsq (ysol x ^^^ 1) ^^^ (ysol x ^^^ 1) = cube x := by decide +kernel
 
 theorem y64_trace : ∀ x ∈ F64list, g64 (ysol x) ^^^ ysol x = tr64 (cube x) := by decide +kernel
 
@@ -223,7 +223,7 @@ end DeuringTrace
 #print axioms DeuringTrace.count_tr0
 #print axioms DeuringTrace.ytab_dom
 #print axioms DeuringTrace.ytab_sol
-#print axioms DeuringTrace.ytab_sol'
+#print axioms DeuringTrace.ytab_sol_flip
 #print axioms DeuringTrace.y64_trace
 #print axioms DeuringTrace.ker_L_model
 #print axioms DeuringTrace.xs24_iff
