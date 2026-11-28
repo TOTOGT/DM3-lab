@@ -263,3 +263,32 @@ The 15 declarations of `VertexDoubleOrbit` (5), `FibrePushforward` (6) and `Unit
 This run was a cold build: the cache restore reported `Cache not found` for both the exact and the prefix key, and the cache was saved afterwards. Warm-cache restoration, invalidation after a source change and failed-build exclusion have not been demonstrated with real Lean in CI; they are covered only by the runner's nine simulated-compiler tests.
 
 This entry supersedes only the wording `Locally checked, pending GitHub CI` and `awaits publication and its first run` in the entries above for these 15 declarations; those entries are kept as the historical record. It does not change what the declarations state: finite algebra only. The geometric vertex identification, geometric edge multiplicity and compatibility, geometric Weil labels, the operator correspondence and `RPEigen` remain OPEN, as do `HPrime`, `HPrime204Restricted` and `HWeak`. No unconditional Euler proof is established.
+
+## RPEigen vs. Lemma 3.2 of the source paper: line-by-line comparison, 2026-11-28
+
+Source read: Howe, Huffman, Kohlmeyer, Kruer, *Euler's 1747 Conjecture on Sums of Integers with Restricted Prime Factors*, hexagon:2611.00370v1 (12 Nov 2026), §3.1-3.2 and Lemma 3.2. This is the paper this formalization follows. The alphabetamath.cc "research portal" entries for it are an AI-adapted index of the same paper and not an independent source. Lean read at `ac7fd057558af676637e2c7cd296cc899f922f02`. Read only: nothing compiled, nothing changed in Lean.
+
+Lemma 3.2 (paper): for odd m with p ∤ m (p ∈ P3), the operator norm of T_m on {1, χ_p}^⊥ is at most τ(m)√m. Proof as cited: class number one gives the adelic identification (3.5); one-dimensional automorphic representations factor through nrd and land in span{1, χ_p}; the rest go by Jacquet-Langlands [JL70, §16] to weight-2 cusp forms unramified at ℓ | m; Ramanujan-Petersson [Deligne 1974] gives |u_ℓ| = |v_ℓ| = 1, so the index-ℓ^e eigenvalue is at most (e+1)ℓ^{e/2}; multiply over ℓ^e ∥ m. See also [EMV13, §8.4].
+
+| Item | Paper | Lean (`ac7fd05`) | Match |
+|---|---|---|---|
+| p | p ∈ P3 | `p % 4 = 3`, `3 < p` (`h2` follows) | Lean narrower |
+| index | odd m, p ∤ m | prime l, `l % 4 = 3`, `Adm p l` = `Odd l ∧ ¬ p ∣ l` (StageA4o:4308) | Lean narrower (m = l) |
+| Γ_p, Y_p | ρ_p(H^×), order 12; Y_p = Γ_p\PGL₂(F_p) | `Gam` = `rho.range`, `card_Gam = 12` (StageA3b:1493); `Yp` its quotient | yes |
+| T_m | (1/24) Σ_{α∈Q_m} f(Γ_p ρ_p(α) g) | `Tn = U/24`; `U_mk`: Σ over `Hn n` (Hurwitz, normSq = n) of f(Γ·rhoT(x)·g) (StageA4e:3334) | yes |
+| inner product | counting | `EY` = L² (PiLp 2), unnormalized | yes (orthogonality is scale-free) |
+| χ_p | (det g / p) | `chiY` via `chiP`, well defined by `chiP_Gam` (StageA4k:4050) | yes |
+| eigenvalues on 1, χ | σ(m), (m/p)σ(m) | `Tl_one_eig`, `Tl_chi_eig` (StageA4o:4663, 4672) | yes |
+| self-adjoint | yes | `Tl_symm` | yes |
+| choice of ρ_p | any H/pH ≅ M₂(F_p) | `rhoT` depends on the splitting (xs, ys); independence via EDc7/EDc8 | yes |
+| conclusion | ‖T_m f‖ ≤ τ(m)√m ‖f‖ | real eigenvalue μ with eigenvector ⊥ {1, χ}: \|μ\| ≤ 2√l | Lean weaker |
+
+Consequence: `EDc4.RPEigen` is exactly the eigenvalue form of Lemma 3.2 restricted to m = l prime, l ≡ 3 (mod 4), p > 3. Lemma 3.2 ⇒ RPEigen in one line (\|μ\|‖f‖ = ‖T_l f‖ ≤ 2√l‖f‖), and the existing `hprime204_of_rpeigen` goes back to the operator-norm form at those primes. The composite part of Lemma 3.2 (the τ(m) multiplication) is not needed: `EDc1.pointwise_Kp_cheb` handles composite m from the prime case, and `H31gt3A` only uses m with gcd(m, 2p) = 1 and all prime factors ≡ 3 (mod 4). No bad-prime case arises.
+
+Stabilizer step in (3.5), checked by hand: let K = ∏_ℓ image of O_ℓ^× in D(Q_ℓ), D = B^×/G_m, with the kernel of reduction at p. If α ∈ B^× has image in K, then α = t_ℓ u_ℓ locally with u_ℓ ∈ O_ℓ^×, so ord_ℓ nrd α is even for every ℓ. Then c = ∏ ℓ^{−ord t_ℓ} ∈ Q^× puts cα in O_ℓ^× for all ℓ, so cα ∈ O with nrd(cα) a positive integer unit, i.e. cα ∈ O^×. So the stabilizer is O^×/{±1}, of order 12, matching `card_Gam`. At ℓ = 2, K must be the image of O_2^×, not the normalizer of O_2 (which is all of B_2^×). With the paper's choice, the normalizer issue does not arise.
+
+Exceptional components (hand argument, standard): a one-dimensional automorphic representation of D(A) is χ∘nrd with χ a quadratic Hecke character. Fixed vectors at this level force χ to be unramified outside p (and nrd > 0 at ∞), so χ is trivial or the character of Q(√−p) (p ≡ 3 mod 4). On Y_p these restrict to 1 and (det/p) = χ_p, each with multiplicity one. So f ⊥ {1, χ} lies in the sum of the infinite-dimensional constituents; a T_l-eigenvector there has a nonzero component in some such constituent with the same eigenvalue, and RP bounds it by 2√l. No separate connectivity argument or exclusion of ±(l+1) is needed.
+
+Paper typo: the abstract's "644" is 64⁴ = 16,777,216, matching `64 ^ 4 ≤ 2 * m` in `H31gt3A`; not an inconsistency.
+
+External inputs that remain (unchanged from INTERFACE-Lemma-3.2.md §3): (E1) class number one of the Hurwitz order and the adelic identification (3.5), which is elementary but not in Lean; (E2) the automorphic decomposition and Jacquet-Langlands (or the Eichler correspondence) for this definite algebra, with level supported on {2, p}; (E3) the weight-2 Ramanujan-Petersson bound (Eichler-Shimura + Weil + Igusa, or Deligne). `RPEigen` remains OPEN; this entry adds no Lean, no axiom, and does not change the status of `HPrime204Restricted` or `H31gt3A`.
