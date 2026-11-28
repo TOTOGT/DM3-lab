@@ -292,3 +292,16 @@ Exceptional components (hand argument, standard): a one-dimensional automorphic 
 Paper typo: the abstract's "644" is 64⁴ = 16,777,216, matching `64 ^ 4 ≤ 2 * m` in `H31gt3A`; not an inconsistency.
 
 External inputs that remain (unchanged from INTERFACE-Lemma-3.2.md §3): (E1) class number one of the Hurwitz order and the adelic identification (3.5), which is elementary but not in Lean; (E2) the automorphic decomposition and Jacquet-Langlands (or the Eichler correspondence) for this definite algebra, with level supported on {2, p}; (E3) the weight-2 Ramanujan-Petersson bound (Eichler-Shimura + Weil + Igusa, or Deligne). `RPEigen` remains OPEN; this entry adds no Lean, no axiom, and does not change the status of `HPrime204Restricted` or `H31gt3A`.
+
+## Hurwitz class number one, elementary part (Dossier 008), 2026-11-28
+
+Status of Dossier 008's modules against `main` at `ac7fd05`:
+- Module A (covering): already LEAN-KERNEL in the strict form N(x − q) < 1 (`Section71.cover`, run #9, commit 143a765). The sharp form N(x − q) ≤ 1/2 is new: `HurwitzClassNumber.cover_half` (with `coord_half`).
+- Module B (division, both sides): already LEAN-KERNEL (`Section71d.hurwitz_euclid` run #15 commit 93274f7; `Section73a.hurwitz_euclid_right` run #19 commit f54689e).
+- Module C (principal integral ideals): right side already LEAN-KERNEL (`Section73d.min_gen`, run #25). Left side new: `HurwitzClassNumber.LIdeal`, `star_RIdeal`, `left_min_gen` (conjugation sends left ideals to right ideals).
+- Module D (fractional right ideals): new: `HurwitzClassNumber.FracRIdeal`, `frac_right_principal`. Statement: if I is closed under subtraction and right multiplication by H, c·I ⊆ H for some rational c ≠ 0, and I ≠ 0, then there is g ∈ I, g ≠ 0, with I = {g y | y ∈ H}. So the nonzero fractional right H-ideals modulo left multiplication by B^× form one class.
+- Module E (ideals to the adelic double quotient (3.5)): NOT attempted. It needs local completions of B, local lattices and the local-global correspondence for lattices, none of which is in Mathlib or this repo. `RPEigen`'s Lean statement does not mention adeles, so (3.5) only matters if the Jacquet-Langlands side is ever formalized adelically.
+
+File `euler/lean/EulerLean/ED/HurwitzClassNumber.lean` (imports `Stage73d` only), workflow `.github/workflows/euler-hurwitz-cn.yml` (proof-cache, gated declarations `coord_half`, `cover_half`, `star_RIdeal`, `left_min_gen`, `frac_right_principal`). UNTESTED: no Lean toolchain was available (GitHub release downloads are blocked from the authoring environment). `build_cached.make_plan` resolves the module graph (Stage73d → HurwitzClassNumber). Not established until the CI run is green and the axiom gate shows exactly `[propext, Classical.choice, Quot.sound]`. Mathlib names not checked are listed in the file header.
+
+`RPEigen` remains OPEN; JL and RP remain external. Nothing here changes `HPrime204Restricted` or `H31gt3A`.
