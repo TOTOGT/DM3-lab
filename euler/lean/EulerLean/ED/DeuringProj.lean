@@ -73,7 +73,8 @@ theorem det_M {R : Type*} [CommRing R] (p : Par R) : (projMat p).det = p.u ^ 2 :
 theorem projMat_isUnit {R : Type*} [CommRing R] (p : Par R) (hu : p.u ^ 3 = 1) :
     IsUnit (projMat p).det := by
   rw [det_M]
-  exact isUnit_of_mul_eq_one (p.u ^ 2) p.u (by rw [← pow_succ]; exact hu)
+  have h : p.u ^ 2 * p.u = 1 := by rw [← pow_succ]; exact hu
+  exact ⟨⟨p.u ^ 2, p.u, h, by rw [mul_comm]; exact h⟩, rfl⟩
 
 /-- Composition: `M_{comp p q} = M_p * M_q` (char 2, `u_p^3 = 1`). -/
 theorem projMat_comp {R : Type*} [CommRing R] (h2 : (2 : R) = 0) (p q : Par R) (hp : p.u ^ 3 = 1) :

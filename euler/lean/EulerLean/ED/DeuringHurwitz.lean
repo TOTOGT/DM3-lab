@@ -212,18 +212,22 @@ theorem H_of_par (z0 z1 z2 z3 : ℤ)
     · have : z3 = 2 * (z3 / 2) + 1 := by omega
       have := congrArg (fun k : ℤ => (k : ℚ)) this; push_cast at this ⊢; linarith
 
-theorem toHur_mem (a : AutE) :
-    Section71d.QH (toHur a) ∧ Quaternion.normSq (toHur a) = 1 := by
-  have hp := Zc_par a
-  have hn := Zc_norm a
-  show Section71d.QH (ofZ (Zc a)) ∧ Quaternion.normSq (ofZ (Zc a)) = 1
-  obtain ⟨z0, z1, z2, z3⟩ := Zc a
+theorem mem_of_Z (z : D4)
+    (hp : (z.1 % 2 = 0 ∧ z.2.1 % 2 = 0 ∧ z.2.2.1 % 2 = 0 ∧ z.2.2.2 % 2 = 0) ∨
+          (z.1 % 2 = 1 ∧ z.2.1 % 2 = 1 ∧ z.2.2.1 % 2 = 1 ∧ z.2.2.2 % 2 = 1))
+    (hn : z.1 ^ 2 + z.2.1 ^ 2 + z.2.2.1 ^ 2 + z.2.2.2 ^ 2 = 4) :
+    Section71d.QH (ofZ z) ∧ Quaternion.normSq (ofZ z) = 1 := by
+  obtain ⟨z0, z1, z2, z3⟩ := z
   refine ⟨?_, ?_⟩
   · exact H_of_par z0 z1 z2 z3 hp
   · rw [Quaternion.normSq_def']
     have hq : ((z0 : ℚ)) ^ 2 + (z1 : ℚ) ^ 2 + (z2 : ℚ) ^ 2 + (z3 : ℚ) ^ 2 = 4 := by exact_mod_cast hn
     simp only [ofZ]
     linear_combination (1 / 4 : ℚ) * hq
+
+theorem toHur_mem (a : AutE) :
+    Section71d.QH (toHur a) ∧ Quaternion.normSq (toHur a) = 1 :=
+  mem_of_Z (Zc a) (Zc_par a) (Zc_norm a)
 
 theorem range_toHur :
     Set.range toHur = {x : Quaternion ℚ | Section71d.QH x ∧ Quaternion.normSq x = 1} := by
