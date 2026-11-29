@@ -392,3 +392,23 @@ Not proved: that Mq q is the action of a geometric endomorphism of E of degree 3
 Reconciliation owed: this file restates Zp..Cp, Zel..Cel and adm_* (identical literals to DeuringHurwitz) and uses its own doubled-coordinate type Q4 in place of DeuringHurwitz.D4. Agreement is by inspection, not a Lean theorem; a follow-up should import DeuringHurwitz and replace the duplicates.
 
 Evidence-level corrections to the integration table above: DeuringTrace run 46188538967 per-target summary was read (22 ok, 0 bad; one declaration renamed ytab_sol_flip because the gate cannot parse primed names); DeuringTorsion7 had two earlier superseded runs (#1 and #2, exhaustive-search version) not cancelled; Torsion7 trace certificate replaces a 262,144-pair exhaustive enumeration, so E[7] completeness rests on the trace certificate (T7_exclusion, xs24), not enumeration. DeuringFrobenius (46185970896) remains overall-status-only. DeuringConjugacy7 (e7d3a30, run 46191337167, 14/14) is the other worker's file; a duplicate draft by this session was not committed.
+
+## Deuring track: p=7 representation and spectral transport (2026-11-28, ledger owner: Worker A)
+Standard axioms only (propext, Classical.choice, Quot.sound); no sorryAx, native_decide or ofReduceBool. Every row below: per-target gate summary read by Worker A. RPEigen remains OPEN; nothing here assumes or derives the Ramanujan bound.
+
+| Module | Run | Commit | Targets |
+|---|---|---|---|
+| DeuringHurwitz (import swap Stage73e -> StageA4o only) | 46193111450 | 53bc70d | 32/32 ok |
+| DeuringConjugacy7 (re-run after import swap) | 46193223866 | 53bc70d | 15 ok entries |
+| DeuringVertexBridge7 | 46200348216 | 0263f9e | 14/14 ok |
+| DeuringSpectral7 | 46201298337 | 5cc48b7 | 11/11 ok |
+| DeuringSpectralEY7 | 46203822354 | c1180f6 | 12/12 ok |
+
+What is proved (all at p = 7, xs = 2, ys = 3, for the repository's own types):
+- VertexBridge7: Section74b.red 7 2 3 (toHur g) = toMat (rhoH g); mat g = B * red * B^-1 on all 24 units; homE : AutE ->* PGL2 7; GamE = (Gam 7 ...).map (conjP 7 Bu) with Nat.card GamE = 12; quotient equivalence eY : Yp -> YE (Gamma_H A |-> Gamma_E (bP * A)); right-PGL2 equivariance of eY; Nat.card Yp = Nat.card YE.
+- Spectral7: chiP 7 bP = 1; chi, constant function and orthogonality to {1, chi} transport along eY; the Hecke operator U_n (and T_n = U_n/24) transports to UE/TE with left multipliers conjugated by B (UE_formula); eigenvector hypotheses transport both ways.
+- SpectralEY7: Uh : EY 7 ~=l_i[C] L2(YE) (f |-> f o eY.symm); Uh oneY = oneYE, Uh chiE = chiEE; TlE = Uh o Tl o Uh^-1 with exact intertwining TlE (Uh f) = Uh (Tl f); TlE_fun on Adm 7 n; Tl_eig_iff; rpeigen_iff : RPEigenAt 7 h2_7 2 3 hxy_7 <-> RPEigenE, both sides hypotheses.
+
+Not proved: Nat.card Y_7 = 28 for the repository quotient (only |PGL2(F7)| = 336 as a finite matrix count and card Gam = 12 are available separately); general |GL2(F_p)|, |PGL2(F_p)|, |Y_p| = p(p^2-1)/12; that YE or TlE is a geometric (isogeny) space or operator; Hecke correspondence with isogenies; 2C+1+I+J+K = 0 in End(E) (conditional only); any p other than 7; RPEigen.
+
+Integration workflow: euler-deuring-integration.yml (all Deuring modules in one file). Run on a09715f finished green (overall status only, per-target report not read); run 2 on 5752f3a not yet read. DeuringGeomEnd and DeuringGeomEnd2 are not yet in its import list.
