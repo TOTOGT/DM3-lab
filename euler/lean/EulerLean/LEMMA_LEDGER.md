@@ -452,3 +452,24 @@ Integration: DeuringIntegration.lean imports (30 lines incl. Mathlib) the Worker
 Deferred: an adapter lemma showing that a unital F_p-algebra homomorphism M_2(F_p) to M_2(F_p) is bijective (simplicity via matrix units, plus finite dimension). It is needed only when Worker B supplies the exact sigma-bar signature; a hand proof sketch exists, not tested in Lean.
 
 Dependency statement for Worker B: supply, for the same p, h2, xs, ys, hxy as DeuringHurwitzRho, (1) dim over F_p of E[p] equals 2, (2) a unital F_p-algebra homomorphism sigma-bar from O_H/pO_H to End_Fp(E[p]) (or an integral ring homomorphism sigma killing p times O_H), stating which, (3) a basis identifying the target with M_2(F_p), (4) compatibility with the geometric automorphism action (GamE). Do not assume a point-group endomorphism is an algebraic endomorphism. Worker A then supplies the adapter, the conjugator via exists_conj_two, and the uniform spectral transport.
+
+## Layer EDd (branch euler-spectral-proof): the trivial Hecke bound and its equality case
+
+Added 2026-11-29. Actions run 46274987738 (Euler spectral bounds EDd1 EDd2 EDd3), commit 69c0ad9, 1m 45s, success. Every declaration below was gated by `agents/check_axioms.py`: axioms exactly [propext, Classical.choice, Quot.sound], error null. Earlier run 46269312792 (commit 77571ee) gated the EDd1 and EDd2 declarations.
+
+| File | Statement | Declaration | Status |
+|---|---|---|---|
+| EDd1 | for an odd prime l, ncard (Hn l) = 24 (l+1) | `EDd1.hn_prime_card` | CI green, UNCONDITIONAL (specialises `Section79b.h_eq`) |
+| EDd1 | \|Tn f y\| <= sg n * B whenever \|f z\| <= B | `EDd1.Tn_norm_le` | CI green, UNCONDITIONAL |
+| EDd1 | Tl n f = mu f, f != 0, Adm p n imply \|mu\| <= sg n on the real EY | `EDd1.Tl_eig_norm_le` | CI green, UNCONDITIONAL |
+| EDd1 | l prime, Adm, real mu: \|mu\| <= l + 1 | `EDd1.trivial_bound` | CI green, UNCONDITIONAL. Weaker than RPEigenAt (2 sqrt l); the orthogonality hypotheses are not used. |
+| EDd2 | variance lemma: terms of norm <= M with sum N a and \|a\| = M are all equal to a | `EDd2.eq_case_aux` | CI green, UNCONDITIONAL |
+| EDd2 | equality case: with a global maximum vertex [g] and \|mu\| = sg n, every neighbour carries (mu / sg n) * f [g] | `EDd2.eq_case_local` | CI green, UNCONDITIONAL |
+| EDd2 | neighbours of a maximal vertex are maximal | `EDd2.eq_case_neighbor_max` | CI green, UNCONDITIONAL |
+| EDd3 | equality case with only local maximality | `EDd3.eq_case_nb` | CI green, UNCONDITIONAL |
+| EDd3 | modulus and phase propagate along one Hecke edge; two edges multiply by 1 for real mu; constancy along two-step chains | `EDd3.step_prop`, `EDd3.step2_prop`, `EDd3.reach_prop` | CI green, UNCONDITIONAL |
+| EDd3 | IF EvenConn n THEN every real eigenfunction orthogonal to oneY and chiE has \|mu\| < sg n | `EDd3.strict_bound_of_evenConn` | CI green, CONDITIONAL on the explicit hypothesis `hE : EvenConn n` |
+
+What is NOT established: `EvenConn n` (strong approximation for the norm-one group at n, reduced mod p, together with non-bipartiteness of the chi = +1 case) is not proved or assumed as an axiom anywhere. A numerical check in 8 small cases (p in {7, 11, 19}, l in {3, 7, 11, 19}, both signs of (l/p)) found the two-step graph to have exactly two components, each inside one chi-class; that is evidence, not proof. Nothing here proves `RPEigenAt` (needs \|mu\| <= 2 sqrt l, which needs Eichler-Shimura-Weil or an equivalent). `RPEigenAt`, `RPEigen` and `FullLevelBound` remain OPEN; Euler 1747 remains CONDITIONAL.
+
+Correction: an earlier specialist document (classical proof v4, before this layer) said that |Hn l| = 24(l+1) is not a Lean theorem. That was wrong: `Section79b.h_eq` (ledger row HJac, runs 41 and 42) already proves ncard (Hn m) = 24 * sg m for odd m.
