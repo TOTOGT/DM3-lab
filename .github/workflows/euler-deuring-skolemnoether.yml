@@ -1,0 +1,21 @@
+name: Euler Deuring Skolem-Noether M2 (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringSkolemNoether.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-skolemnoether.yml
+permissions:
+  contents: read
+jobs:
+  deuringskolemnoether:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringSkolemNoether DeuringSkolemNoether.e_mul DeuringSkolemNoether.f_mul DeuringSkolemNoether.B_mul_single DeuringSkolemNoether.B_intertwine_single DeuringSkolemNoether.B_intertwine DeuringSkolemNoether.exists_V DeuringSkolemNoether.kernel_zero DeuringSkolemNoether.isUnit_B DeuringSkolemNoether.exists_conj DeuringSkolemNoether.exists_conj_two
