@@ -110,8 +110,9 @@ theorem natCast_not_injective_F4 :
     refine AddMonoidHom.ext fun P => ?_
     have h1 : ((3 : ℕ) : AddMonoid.End (E F4).Point) P = 3 • P := by
       first | exact AddMonoid.End.natCast_apply 3 P | simp
-    rw [h1, three_nsmul_pt]
-    first | simp | rfl
+    have h0 : ((0 : ℕ) : AddMonoid.End (E F4).Point) P = 0 := by
+      first | exact (AddMonoid.End.natCast_apply 0 P).trans (zero_nsmul P) | simp
+    exact h1.trans ((three_nsmul_pt P).trans h0.symm)
   exact absurd (hinj h) (by norm_num)
 
 end DeuringRealizationCore
