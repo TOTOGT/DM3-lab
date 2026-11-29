@@ -473,3 +473,9 @@ Added 2026-11-29. Actions run 46274987738 (Euler spectral bounds EDd1 EDd2 EDd3)
 What is NOT established: `EvenConn n` (strong approximation for the norm-one group at n, reduced mod p, together with non-bipartiteness of the chi = +1 case) is not proved or assumed as an axiom anywhere. A numerical check in 8 small cases (p in {7, 11, 19}, l in {3, 7, 11, 19}, both signs of (l/p)) found the two-step graph to have exactly two components, each inside one chi-class; that is evidence, not proof. Nothing here proves `RPEigenAt` (needs \|mu\| <= 2 sqrt l, which needs Eichler-Shimura-Weil or an equivalent). `RPEigenAt`, `RPEigen` and `FullLevelBound` remain OPEN; Euler 1747 remains CONDITIONAL.
 
 Correction: an earlier specialist document (classical proof v4, before this layer) said that |Hn l| = 24(l+1) is not a Lean theorem. That was wrong: `Section79b.h_eq` (ledger row HJac, runs 41 and 42) already proves ncard (Hn m) = 24 * sg m for odd m.
+
+### EDd4 and the Route B finding (added after the EDd1-EDd3 entry)
+
+EDd4 (`euler/lean/EulerLean/ED/EDd4.lean`) is cloud-compiled with axioms [propext, Classical.choice, Quot.sound] and has NOT been through an Actions run: `EDd4.step_chi` (an edge multiplies chiY by the Legendre symbol (n/p)), `EDd4.step2_chi` (two edges preserve chiY), `EDd4.reach_chi` (reachable implies equal chiY), `EDd4.evenConn_iff` (EvenConn n holds iff Step2-reachability coincides with equality of chiY). All UNCONDITIONAL. EvenConn itself remains unproved.
+
+Exact statements of all EDd1-EDd4 declarations: `EDd_STATEMENTS.md`. Classical Route B (Codogni-Lido, arXiv:2308.13913, Theorem 1.6 and Remark 1.16, via the characteristic-2 Deuring correspondence): `EULER-RPEIGENAT-ROUTE-B-ADDENDUM-v5.md`. That route is an external citation, not a Lean proof; RPEigenAt remains OPEN.
