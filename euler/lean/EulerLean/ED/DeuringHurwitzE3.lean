@@ -93,8 +93,8 @@ theorem matOf_ev (a b d e : ℤ) :
     simp only [map_add, map_zsmul]
     rw [colQ1, colQ_of _ _ matOf_aE_I, colQ_of _ _ matOf_aE_J, colQ_of _ _ matOf_aE_C]
   rw [matOf_eq, hP, hQ]
-  simp only [Prod.fst_add, Prod.snd_add, Prod.smul_fst, Prod.smul_snd, zsmul_eq_mul, Mlin,
-    Mat2.mk.injEq]
+  simp only [Prod.fst_add, Prod.snd_add, Prod.smul_fst, Prod.smul_snd, Mlin, Mat2.mk.injEq]
+  simp only [zsmul_eq_mul]
   refine ⟨?_, ?_, ?_, ?_⟩ <;> ring
 
 /-! ## The certified reduction `Mq` in terms of `Mlin` -/
