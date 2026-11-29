@@ -83,7 +83,8 @@ end DeuringCardinality
 namespace DeuringCardinality
 
 theorem card_YH7 : Nat.card DeuringVertexBridge7.YH = 28 := by
-  have h := card_Yp 7 DeuringVertexBridge7.h2_7 2 3 DeuringVertexBridge7.hxy_7
+  have h : 12 * Nat.card DeuringVertexBridge7.YH = 7 * (7 ^ 2 - 1) :=
+    card_Yp 7 DeuringVertexBridge7.h2_7 2 3 DeuringVertexBridge7.hxy_7
   norm_num at h
   omega
 
