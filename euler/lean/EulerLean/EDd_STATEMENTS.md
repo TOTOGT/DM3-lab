@@ -288,3 +288,8 @@ theorem Tl_matrix [Fintype (Y p h2 xs ys hxy)] (n : ℕ) (h : Adm p n) (f : EY p
     (i : Y p h2 xs ys hxy) :
     (Tl p h2 xs ys hxy n f).ofLp i = ∑ j, ((Tmat p h2 xs ys hxy n i j : ℚ) : ℂ) * f.ofLp j
 ```
+
+## EDd6 (cloud-compiled, CI pending)
+def RPEigenAll : Prop := forall p [Fact p.Prime], p % 4 = 3 -> 3 < p -> forall h2 xs ys hxy l, l.Prime -> Adm p l -> forall mu f, f != 0 -> <oneY,f> = 0 -> <chiE,f> = 0 -> Tl l f = mu f -> |mu| <= 2 sqrt l
+theorem hprime_of_rpeigenAll : RPEigenAll -> EDb8.HPrime
+theorem euler_1747_of_rpeigenAll : RPEigenAll -> forall n, n % 4 = 2 -> exists a b, EulerGood a /\ EulerGood b /\ a + b = n
