@@ -1,0 +1,23 @@
+name: Euler Deuring Hurwitz rho algebra realization (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringHurwitzRho.lean
+      - euler/lean/EulerLean/ED/DeuringSkolemNoether.lean
+      - euler/lean/EulerLean/StageA4o.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-hurwitzrho.yml
+permissions:
+  contents: read
+jobs:
+  deuringhurwitzrho:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringHurwitzRho DeuringHurwitzRho.OH DeuringHurwitzRho.redHom DeuringHurwitzRho.redHom_surj DeuringHurwitzRho.redHom_ker DeuringHurwitzRho.redHom_smul_p DeuringHurwitzRho.exists_algEquiv DeuringHurwitzRho.conj_of_surj DeuringHurwitzRho.conj_two
