@@ -16,6 +16,9 @@ import DeuringConjugacy7
 import DeuringVertexBridge7
 import DeuringSpectral7
 import DeuringSpectralEY7
+import DeuringCardinality
+import DeuringTransportGen
+import DeuringSkolemNoether
 import DeuringGeomEnd
 import EDc4
 import EDc8
