@@ -504,3 +504,6 @@ Derived classically (not Lean): faithfulness, maximality (End = Hurwitz image), 
 
 ## Route B v7 section 8 (classical, no Lean change, no CI)
 Ring iso Hurwitz -> End(E) obtained by class number one (already LEAN-KERNEL: hurwitz_euclid_right, Stage73d right ideals principal) plus Deuring maximality of End(E) and connecting ideals (EXT, not read). Vertex bijection Psi and exact intertwining PA = TP derived by hand (edges counted per cyclic kernel, 24 generators; consistent with CL m_ij/2). Open: CL definitions/PDF pages, primary sources for EXT inputs. RPEigenAt OPEN; Euler 1747 CONDITIONAL.
+
+## Route B v7 section 9 (classical, no Lean change, no CI)
+CL arXiv:2308.13913v5 HTML re-read (Defs 1.1, 1.3, 1.5, Rem 1.2, 1.7, Thm 1.6). Theorem 1.6 alone yields RPEigenAt (strict, with the explicit exponent) via the Psi-bijection, Weil fibres = chi level sets (det = norm mod p derived from the algebra iso, no Weil degree law), exceptional eigenvectors in span{1,chi}. Thm 2.3.8 no longer needed. Open: EXT algebra/elliptic inputs not read in primary sources; PDF/JNT pagination; exact Lean interface audit. RPEigenAt OPEN in Lean; Euler 1747 CONDITIONAL.
