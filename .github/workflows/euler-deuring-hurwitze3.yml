@@ -1,0 +1,21 @@
+name: Euler Deuring HurwitzE3 (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringHurwitzE3.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-hurwitze3.yml
+permissions:
+  contents: read
+jobs:
+  deuringhurwitze3:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringHurwitzE3 DeuringHurwitzE3.matOf_ev DeuringHurwitzE3.cf_eq DeuringHurwitzE3.mqz_eq DeuringHurwitzE3.hurAct_matrix DeuringHurwitzE3.hurAct_matrix_doubled
