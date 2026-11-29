@@ -15,7 +15,10 @@ import DeuringDegreeBridge
 import DeuringConjugacy7
 import DeuringVertexBridge7
 import DeuringSpectral7
+import DeuringSpectralEY7
+import DeuringGeomEnd
 import EDc4
+import EDc8
 
 /-!
 # DeuringIntegration.lean   (UNTESTED when written: CI is the only compiler)
