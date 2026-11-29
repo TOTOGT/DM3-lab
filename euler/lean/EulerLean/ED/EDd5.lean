@@ -270,3 +270,13 @@ end EDd5
 #print axioms EDd5.Tl_oneY_eq
 #print axioms EDd5.Tl_chiE_eq
 #print axioms EDd5.Tl_matrix
+#print axioms EDd5.Hn_nonempty
+#print axioms EDd5.S_inv
+#print axioms EDd5.S_mul_Gam
+#print axioms EDd5.eps_sq
+#print axioms EDd5.chiP_S
+#print axioms EDd5.step_vtx
+#print axioms EDd5.step_symm
+#print axioms EDd5.step2_symm
+#print axioms EDd5.step2_vtx
+#print axioms EDd5.reach_symm

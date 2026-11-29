@@ -69,3 +69,4 @@ end EDd4
 #print axioms EDd4.step2_chi
 #print axioms EDd4.reach_chi
 #print axioms EDd4.evenConn_iff
+#print axioms EDd4.chi_sq_one
