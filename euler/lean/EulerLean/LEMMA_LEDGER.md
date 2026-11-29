@@ -501,3 +501,6 @@ EDd4 and EDd5 are now CI-verified. Unconditional: all of EDd4 and EDd5. EDd3.str
 
 ## R3/R4 classical bridge (v7 section 7) - no Lean change, no CI
 Derived classically (not Lean): faithfulness, maximality (End = Hurwitz image), degree = norm, O/pO = M2(F_p) via quotient factorization, det = deg mod p via Weil pairing, shell count 24(l+1) via cyclic kernels. Sources actually read: Goren-Love arXiv:2410.06123 sec. 3.2.7 only. Silverman/Waterhouse/Deuring/Pizer not read. Open: construction of the ring map iota (or Hurwitz class number one), CL vertex identification, CL Thm 2.3.8 as published. RPEigenAt OPEN; Euler 1747 CONDITIONAL.
+
+## Route B v7 section 8 (classical, no Lean change, no CI)
+Ring iso Hurwitz -> End(E) obtained by class number one (already LEAN-KERNEL: hurwitz_euclid_right, Stage73d right ideals principal) plus Deuring maximality of End(E) and connecting ideals (EXT, not read). Vertex bijection Psi and exact intertwining PA = TP derived by hand (edges counted per cyclic kernel, 24 generators; consistent with CL m_ij/2). Open: CL definitions/PDF pages, primary sources for EXT inputs. RPEigenAt OPEN; Euler 1747 CONDITIONAL.
