@@ -37,7 +37,7 @@ theorem conjP_eq (x : SectionA2.PGL2 p) : EDc7.conjP p B x = bP p B * x * (bP p 
   | H u => rw [EDc7.conjP_mk]; rfl
 
 /-- the conjugated subgroup -/
-abbrev GamE : Subgroup (SectionA2.PGL2 p) :=
+noncomputable abbrev GamE : Subgroup (SectionA2.PGL2 p) :=
   (SectionA3b.Gam p h2 xs ys hxy).map (EDc7.conjP p B)
 
 theorem mem_GamE_conj (x : SectionA2.PGL2 p) :
