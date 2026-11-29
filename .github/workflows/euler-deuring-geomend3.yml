@@ -1,0 +1,21 @@
+name: Euler Deuring GeomEnd3 (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringGeomEnd3.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-geomend3.yml
+permissions:
+  contents: read
+jobs:
+  deuringgeomend3:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringGeomEnd3 DeuringGeomEnd3.add_ne DeuringGeomEnd3.dbl DeuringGeomEnd3.sum_zero DeuringGeomEnd3.relCS
