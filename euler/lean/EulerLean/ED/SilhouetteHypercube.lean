@@ -104,10 +104,10 @@ theorem card_low_eq_high (n : ℕ) : (lowEnds n).card = (highEnds n).card := by
   refine Finset.card_nbij' (fun p => (flipAt p.1 p.2, p.2)) (fun p => (flipAt p.1 p.2, p.2))
     ?_ ?_ ?_ ?_
   · intro p hp
-    simp only [lowEnds, highEnds, Finset.mem_filter, Finset.mem_univ, true_and] at hp ⊢
+    simp only [Finset.mem_coe, lowEnds, highEnds, Finset.mem_filter, Finset.mem_univ, true_and] at hp ⊢
     rw [flipAt_self, hp]; rfl
   · intro p hp
-    simp only [lowEnds, highEnds, Finset.mem_filter, Finset.mem_univ, true_and] at hp ⊢
+    simp only [Finset.mem_coe, lowEnds, highEnds, Finset.mem_filter, Finset.mem_univ, true_and] at hp ⊢
     rw [flipAt_self, hp]; rfl
   · intro p _
     simp [flipAt_invol]
