@@ -192,3 +192,37 @@ What cannot be done in Lean now and will not be axiomatised: Theorem 1.6 (Delign
 | R6 | Specialist review of Steps 4–8 | not done |
 | R7 | Compile status | EDc11 recompiled in the cloud (standard axioms) and CI-verified earlier; EDd4, EDd5 cloud-compiled; DeuringSkolemNoether, WeilBridge, EDc7 not re-run this session |
 | R8 | arXiv PDF / JNT printed pages | PDF has 45 pages (fetched, 923 652 bytes); text extraction was NOT performed (loading a PDF parser into the page was refused by the session's permission classifier and I did not work around it); JNT pagination 131–184 is only the page range from the arXiv listing |
+
+---
+
+# §7. R3/R4 discharge (v7 final): classical bridge lemmas, with source status
+
+Four classes are kept apart throughout: [EXT] external theorem (cited, statement not re-derived), [DED] original deduction from [EXT], [LEAN] kernel-verified declaration (CI run 46299959650), [OPEN] unresolved.
+
+## 7.0 What was actually read
+Read (Goren–Love, arXiv:2410.06123, HTML, section 3.2.7 "The Deuring correspondence" and neighbouring text; theorem numbers NOT recorded): deg is a quadratic form on Hom(E1,E2); for p = 2, 3 there is a single supersingular j-invariant, j = 0; End(E1) is a maximal order O in B_{p,inf}; Hom(E1,Ei) is a right O-module isomorphic to an ideal; the number of edges j1 -> ji in G(p,l) is the number of representations of l by the norm form of Ii (scaled) divided by #O_i^x; Brandt matrix B(l) = adjacency matrix. Not read: Silverman AEC, Waterhouse 1969, Deuring 1941, Pizer 1990 (not freely accessible here; nothing below is cited from them as read). Silverman's Weil-pairing degree law is used on the strength of Codogni-Lido's citation of it (AEC III.8.2), not on my own reading. CL printed pages: only the range 131-184 is confirmed; the page of Theorem 1.6 / 2.3.8 is not inspected. CL Theorems 3.7, 3.8, 4.6 and Lemmas 4.14/4.15 not read.
+
+## 7.1 Classical inputs used (all [EXT])
+E1. Supersingular curves over k = F2-bar: one isomorphism class, E: y^2+y=x^3 (j = 0) [survey, p=2,3 statement].
+E2. End(E) is a free Z-module of rank 4 and an order in the definite quaternion algebra End^0(E) = B_{2,inf}; deg is the quadratic form with alpha^2 - t alpha + deg(alpha) = 0, alpha + dual = t, alpha*dual = deg [survey; standard].
+E3. The Hurwitz order is a maximal order of B = (-1,-1)_Q, which is ramified exactly at 2 and inf, so B = B_{2,inf}.
+E4. Quotient-isogeny factorization: an isogeny vanishing on the kernel of a separable isogeny factors through it.
+E5. Weil pairing: alternating, bilinear, nondegenerate on E[p] (p odd), e_p(alpha P, alpha Q) = e_p(P,Q)^{deg alpha}.
+E6. #Aut(E) = 24 for p = 2 (survey: division by #O_i^x with O = Hurwitz; also decided in Lean for the explicit parameters, DeuringAut over F4).
+
+## 7.2 Bridge lemmas [DED] (checked line by line; they follow the sketch the user supplied, with the gaps below closed)
+Lemma A (faithfulness). A unital ring map iota: O -> End(E) is injective: iota(a) = 0 gives [N(a)] = iota(conj a) iota(a) = 0, but [n] has degree n^2 > 0. [Correct as stated. Needs only that iota is unital and Z-linear.]
+Lemma B (surjectivity). iota(O) is an order in End^0(E) (dimension 4 = 4), O is maximal, End(E) is an order containing iota(O); hence iota(O) = End(E). [Correct; uses E2, E3 only.]
+Lemma C (degree = norm; duals). For a not scalar, alpha = iota(a) is not scalar, 1 and alpha are Q-independent, and subtracting the two characteristic equations gives t = Tr(a), deg = N(a). Scalars: deg[n] = n^2. Dual = [Tr] - alpha = iota(conj a). [Correct.]
+Lemma D (reduction mod p, p odd). The restriction map End(E) -> End(E[p]) = M2(F_p) has kernel p End(E): [p] is separable, E4 gives alpha = beta [p]. So End(E)/p injects into M2(F_p); both have F_p-dimension 4, so O/pO = M2(F_p). [Correct. This replaces my earlier Tate-module/maximal-order argument for X3 with a shorter one using only E2, E4.]
+Lemma W (determinant). Writing A_alpha for the matrix of alpha on a basis P,Q of E[p], E5 plus alternation give e(alpha P, alpha Q) = e(P,Q)^{det A}, so det A = deg alpha mod p = N(a) mod p. Hence chi(A g) = (l/p) chi(g) for N(a) = l. [Correct given E5.]
+Lemma K (shell count and the factor 24, kernel argument). For an odd prime l, S_l = {a in O : N(a) = l}. Deg l is odd so iota(a) is separable and ker iota(a) is a subgroup of order l in E[l] = (Z/l)^2, i.e. one of l+1 cyclic subgroups. Conversely every such C gives E/C supersingular, so E/C is isomorphic to E (E1), so some endomorphism has kernel C. Endomorphisms with kernel C are u o pi_C with u: E/C -> E an isomorphism, a torsor under Aut(E), 24 elements; left multiplication by units acts simply transitively on them. So U\S_l = P^1(F_l) and |S_l| = 24(l+1). [Correct. It agrees with the Lean theorem |Hn l| = 24(l+1) and gives it geometric meaning. Note it counts kernels, i.e. edges of the quotient graph, so the CL multiplicity bookkeeping m_ij/2 from §2 of v7 is the same count seen on level structures; it does not replace the Step-by-Step vertex bijection Gamma\PGL2(F_p), which is still needed to identify the CL vertex set (E, level structure) with Yp.]
+
+## 7.3 Audit notes on the user-supplied derivation
+(a) It presupposes a unital ring map iota: O -> End(E). That map is the one genuinely constructive step. Two routes: (i) explicit: send i, j to automorphisms of order 4 in Aut(E) = SL2(F3) with square [-1] (Q8 inside the 24 automorphisms), where relations ij = -ji must be checked on the curve; the Lean object hurAct (Worker B's files) only acts on finite point groups and its faithfulness is NOT proved; (ii) abstract: by E2, E3 End(E) is a maximal order of B_{2,inf}, and the Hurwitz order has class number one, so every maximal order of B_{2,inf} is conjugate to Hurwitz (Eichler). Route (ii) needs the class-number-one statement [EXT, not read]. Either way Lemma A/B then fix everything else. Status: [OPEN] pending one of them.
+(b) The survey says E: y^2+y=x^3 is the supersingular curve and h = 1 for p = 2 indirectly via the unique j; the explicit equation is not stated in the passages I read.
+(c) The shell formula (1/24) sum over S_l is the Lean Tl (EdgeCount.Tn_matrix + EDd5.Tl_matrix, [LEAN]); that Tl is symmetric is Tmat_symm [LEAN].
+(d) The quoted Weil-pairing law E5 and E4 are textbook but not read by me in primary source.
+
+## 7.4 Status after R3/R4
+R3 (X1, X2, X5): X1 from the survey; X5 as Lemma K; X2 reduced to the single [OPEN] item iota (7.3a). R4 (X3, Weil pairing): Lemma D and Lemma W are proved from E2, E4, E5. The remaining open classical items: construction of iota (or class number one), the CL vertex-set identification Step 1 (E, phi) <-> Gamma\PGL2(F_p) (uses Lemma D to get the matrix action and Lemma K for edges), and CL Theorem 2.3.8 as published (T1). RPEigenAt, RPEigen, FullLevelBound remain OPEN in Lean; Euler 1747 remains CONDITIONAL.
