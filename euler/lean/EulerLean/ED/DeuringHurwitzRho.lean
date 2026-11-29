@@ -145,6 +145,8 @@ theorem exists_algEquiv (σ : OH →+* Matrix (Fin 2) (Fin 2) (ZMod p))
   refine ⟨AlgEquiv.ofRingEquiv he, fun x => ?_⟩
   exact hφ x
 
+include h2 xs ys hxy
+
 /-- the arithmetic/geometric conjugator: any surjective 'σ' killing 'p • O_H' is conjugate to 'red' by a unit -/
 theorem conj_of_surj (σ : OH →+* Matrix (Fin 2) (Fin 2) (ZMod p))
     (hs : Function.Surjective σ)
