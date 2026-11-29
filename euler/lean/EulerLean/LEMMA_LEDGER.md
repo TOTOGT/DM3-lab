@@ -510,3 +510,8 @@ CL arXiv:2308.13913v5 HTML re-read (Defs 1.1, 1.3, 1.5, Rem 1.2, 1.7, Thm 1.6). 
 
 ## EDd6 and Route B v8 (2026-11-29)
 EDd6.lean (imports EDc4, EDb9k): RPEigenAll (eigenvalue bound for ALL odd primes l with Adm p l), hprime_of_rpeigenAll : RPEigenAll -> EDb8.HPrime, euler_1747_of_rpeigenAll via EDb9k.euler_1747_of_hprime_k. Compiled in the cloud (EDc0, EDcDefs, EDc4 rebuilt, EDb9k olean reused): axioms [propext, Classical.choice, Quot.sound] for both theorems, no sorry, no error. NOT CI-verified: no push possible from this session (no credentials); workflow .github/workflows/euler-spectral-d6.yml added. RETRACTION (same day): the sentence 'there is NO Lean theorem from RPEigen to Euler1747' written in the first draft of this entry was wrong; it held only for branch euler-spectral-proof. Branch rpeigen-h31-x1-isolated has RPEigenH31.H31gt3_of_rpeigen and RPEigenEuler.euler_1747_of_rpeigen, workflow run #1 on aef6969 completed successfully (GitHub Actions page read 2026-11-29); the chain RPEigen => H31gt3 => Euler is CI-verified there, not yet on this branch or main. EDd6 is an alternative route via HPrime (all odd l). Classical proof of record: EULER-RPEIGENAT-ROUTE-B-CLASSICAL-PROOF-v8.md. RPEigenAll, RPEigenAt, RPEigen, HPrime OPEN in Lean; Euler 1747 CONDITIONAL.
+
+### EDd6 CI verification (RPEigenAll -> HPrime -> Euler)
+- Commit 5de3036, workflow "Euler spectral composition EDd6 (Lean)" run 46304593941 (#1): success, 43m 51s.
+- Axiom gate ok=true; EDd6.hprime_of_rpeigenAll and EDd6.euler_1747_of_rpeigenAll each report only propext, Classical.choice, Quot.sound.
+- Status unchanged: RPEigenAll/RPEigenAt/HPrime remain OPEN in Lean; Euler 1747 is CONDITIONAL on RPEigenAll.
