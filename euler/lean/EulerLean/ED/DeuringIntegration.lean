@@ -21,6 +21,11 @@ import DeuringTransportGen
 import DeuringSkolemNoether
 import DeuringHurwitzRho
 import DeuringGeomEnd
+import DeuringGeomEnd2
+import DeuringGeomEnd3
+import DeuringHurwitzAction
+import DeuringE4Link
+import DeuringHurwitzE3
 import EDc4
 import EDc8
 
