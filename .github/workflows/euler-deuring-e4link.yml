@@ -1,0 +1,21 @@
+name: Euler Deuring E4Link (Lean)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - euler/lean/EulerLean/ED/DeuringE4Link.lean
+      - euler/lean/lean-toolchain
+      - euler/lean/lake-manifest.json
+      - euler/lean/lakefile.toml
+      - euler/lean/agents/build_cached.py
+      - euler/lean/agents/check_axioms.py
+      - .github/workflows/euler-proof-cache.yml
+      - .github/workflows/euler-deuring-e4link.yml
+permissions:
+  contents: read
+jobs:
+  deuringe4link:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        DeuringE4Link DeuringE4Link.toE4_add DeuringE4Link.ptEquiv DeuringE4Link.card_pt DeuringE4Link.toE4_actPt DeuringE4Link.matOf_one DeuringE4Link.matOf_aE_I DeuringE4Link.matOf_aE_J DeuringE4Link.matOf_aE_K DeuringE4Link.matOf_aE_C
