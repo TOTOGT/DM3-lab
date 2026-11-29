@@ -1,0 +1,20 @@
+name: Euler spectral bounds EDd1 EDd2 (Lean)
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - euler-spectral-proof
+    paths:
+      - euler/lean/EulerLean/ED/EDd1.lean
+      - euler/lean/EulerLean/ED/EDd2.lean
+      - euler/lean/EulerLean/StageA4o.lean
+      - .github/workflows/euler-spectral-d1.yml
+permissions:
+  contents: read
+jobs:
+  spectrald:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        EDd1 EDd1.hn_prime_card EDd1.Tn_norm_le EDd1.Tl_eig_norm_le EDd1.trivial_bound
+        EDd2 EDd2.eq_case_aux EDd2.eq_case_local EDd2.eq_case_neighbor_max
