@@ -189,3 +189,102 @@ theorem evenConn_iff (n : ℕ) (hpn : ¬ p ∣ n) :
           ↔ SectionA4k.chiY p h2 xs ys hxy (EDd3.vtx p h2 xs ys hxy g)
               = SectionA4k.chiY p h2 xs ys hxy (EDd3.vtx p h2 xs ys hxy g')
 ```
+
+
+## EDd5 (cloud-compiled; standard axioms; not yet in CI)
+Context: `variable (p : ℕ) [Fact p.Prime] (h2 : (2 : ZMod p) ≠ 0) (xs ys : ZMod p) (hxy : xs ^ 2 + ys ^ 2 = -1)`; `include h2 hxy in` where needed.
+```lean
+theorem rightAct (u : SectionA3a2.HurU) (l : ℕ) (hpl : ¬ p ∣ l) {α : Quaternion ℚ}
+    (hα : α ∈ Section75a.Hn l) :
+    α * SectionA3a3.qv u ∈ Section75a.Hn l ∧
+      rhoT p xs ys (α * SectionA3a3.qv u) = rhoT p xs ys α * SectionA3a2.rho p h2 xs ys hxy u
+```
+```lean
+theorem rhoT_unit_mul_star (u : SectionA3a2.HurU) (l : ℕ) (hpl : ¬ p ∣ l) {x : Quaternion ℚ}
+    (hx : x ∈ Section75a.Hn l) :
+    rhoT p xs ys (SectionA3a3.qv u * x) * rhoT p xs ys (star x) = SectionA3a2.rho p h2 xs ys hxy u
+```
+```lean
+def S (l : ℕ) : Set (SectionA2.PGL2 p)
+```
+```lean
+def SS (l : ℕ) : Set (SectionA2.PGL2 p)
+```
+```lean
+def Wsub (l : ℕ) : Subgroup (SectionA2.PGL2 p)
+```
+```lean
+theorem Hn_nonempty (n : ℕ) (hn : n % 2 = 1) : ∃ x, x ∈ Section75a.Hn n
+```
+```lean
+theorem S_inv (l : ℕ) (hpl : ¬ p ∣ l) {a : SectionA2.PGL2 p} (ha : a ∈ S p xs ys l) :
+    a⁻¹ ∈ S p xs ys l
+```
+```lean
+theorem S_mul_Gam (l : ℕ) (hpl : ¬ p ∣ l) {a γ : SectionA2.PGL2 p} (ha : a ∈ S p xs ys l)
+    (hγ : γ ∈ SectionA3b.Gam p h2 xs ys hxy) : a * γ ∈ S p xs ys l
+```
+```lean
+theorem Gam_subset_SS (l : ℕ) (hl : l % 2 = 1) (hpl : ¬ p ∣ l) {γ : SectionA2.PGL2 p}
+    (hγ : γ ∈ SectionA3b.Gam p h2 xs ys hxy) : γ ∈ SS p xs ys l
+```
+```lean
+theorem Gam_le_Wsub (l : ℕ) (hl : l % 2 = 1) (hpl : ¬ p ∣ l) :
+    SectionA3b.Gam p h2 xs ys hxy ≤ Wsub p xs ys l
+```
+```lean
+theorem eps_sq (n : ℕ) (hpn : ¬ p ∣ n) :
+    quadraticChar (ZMod p) (n : ZMod p) * quadraticChar (ZMod p) (n : ZMod p) = 1
+```
+```lean
+theorem chiP_S (l : ℕ) (hpl : ¬ p ∣ l) {a : SectionA2.PGL2 p} (ha : a ∈ S p xs ys l) :
+    (((SectionA4k.chiP p a : ℤˣ)) : ℤ) = quadraticChar (ZMod p) (l : ZMod p)
+```
+```lean
+theorem Wsub_le_ker (l : ℕ) (hpl : ¬ p ∣ l) :
+    Wsub p xs ys l ≤ (SectionA4k.chiP p).ker
+```
+```lean
+theorem step_vtx (n : ℕ) (g : SectionA2.PGL2 p) {x : Quaternion ℚ} (hx : x ∈ Section75a.Hn n) :
+    Step p h2 xs ys hxy n (vtx p h2 xs ys hxy g) (vtx p h2 xs ys hxy (rhoT p xs ys x * g))
+```
+```lean
+theorem step_symm (n : ℕ) (hpn : ¬ p ∣ n) {y y' : SectionA3b.Yp p h2 xs ys hxy}
+    (h : Step p h2 xs ys hxy n y y') : Step p h2 xs ys hxy n y' y
+```
+```lean
+theorem step2_symm (n : ℕ) (hpn : ¬ p ∣ n) {y y' : SectionA3b.Yp p h2 xs ys hxy}
+    (h : Step2 p h2 xs ys hxy n y y') : Step2 p h2 xs ys hxy n y' y
+```
+```lean
+theorem step2_vtx (n : ℕ) (g : SectionA2.PGL2 p) {a b : SectionA2.PGL2 p} (ha : a ∈ S p xs ys n)
+    (hb : b ∈ S p xs ys n) :
+    Step2 p h2 xs ys hxy n (vtx p h2 xs ys hxy g) (vtx p h2 xs ys hxy (a * b * g))
+```
+```lean
+theorem reach_symm {α : Type*} (r : α → α → Prop) (hr : ∀ a b, r a b → r b a) {a b : α}
+    (h : Relation.ReflTransGen r a b) : Relation.ReflTransGen r b a
+```
+```lean
+theorem evenConn_iff_gen (n : ℕ) (hn : n % 2 = 1) (hpn : ¬ p ∣ n) :
+    EDd3.EvenConn p h2 xs ys hxy n ↔
+      ∀ k : SectionA2.PGL2 p, SectionA4k.chiP p k = 1 → k ∈ Wsub p xs ys n
+```
+```lean
+theorem evenConn_iff_eq_ker (n : ℕ) (hn : n % 2 = 1) (hpn : ¬ p ∣ n) :
+    EDd3.EvenConn p h2 xs ys hxy n ↔ Wsub p xs ys n = (SectionA4k.chiP p).ker
+```
+```lean
+theorem Tl_oneY_eq (n : ℕ) (h : Adm p n) :
+    Tl p h2 xs ys hxy n (oneY p h2 xs ys hxy) = ((Section79a.sg n : ℝ) : ℂ) • oneY p h2 xs ys hxy
+```
+```lean
+theorem Tl_chiE_eq (n : ℕ) (h : Adm p n) :
+    Tl p h2 xs ys hxy n (chiE p h2 xs ys hxy)
+      = (((Section79a.sg n : ℝ) * (quadraticChar (ZMod p) (n : ZMod p) : ℤ) : ℝ) : ℂ) • chiE p h2 xs ys hxy
+```
+```lean
+theorem Tl_matrix [Fintype (Y p h2 xs ys hxy)] (n : ℕ) (h : Adm p n) (f : EY p h2 xs ys hxy)
+    (i : Y p h2 xs ys hxy) :
+    (Tl p h2 xs ys hxy n f).ofLp i = ∑ j, ((Tmat p h2 xs ys hxy n i j : ℚ) : ℂ) * f.ofLp j
+```
