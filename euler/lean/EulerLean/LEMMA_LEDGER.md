@@ -412,3 +412,43 @@ What is proved (all at p = 7, xs = 2, ys = 3, for the repository's own types):
 Not proved: Nat.card Y_7 = 28 for the repository quotient (only |PGL2(F7)| = 336 as a finite matrix count and card Gam = 12 are available separately); general |GL2(F_p)|, |PGL2(F_p)|, |Y_p| = p(p^2-1)/12; that YE or TlE is a geometric (isogeny) space or operator; Hecke correspondence with isogenies; 2C+1+I+J+K = 0 in End(E) (conditional only); any p other than 7; RPEigen.
 
 Integration workflow: euler-deuring-integration.yml (all Deuring modules in one file). Run on a09715f finished green (overall status only, per-target report not read); run 2 on 5752f3a not yet read. DeuringGeomEnd and DeuringGeomEnd2 are not yet in its import list.
+
+
+## Worker A consolidation, 2026-11-28 (supersedes the earlier Worker A integration entry where they differ)
+
+Status: RPEigen remains OPEN. Nothing below proves it, and nothing below claims geometric isogeny equivariance.
+
+Directly inspected per-target reports (run page job summary, all targets ok, axioms only propext, Classical.choice, Quot.sound):
+
+| Module (ED/) | Commit | Run | Gated targets |
+| --- | --- | --- | --- |
+| DeuringCardinality | d459e52 | 46204912816 | 8 |
+| DeuringSkolemNoether | 4817467 (workflow) | 46205907698 | 10 |
+| DeuringTransportGen | 54ca42d | 46206018699 | 20 |
+| DeuringHurwitzRho | ad1597d | 46206721047 | 8 |
+
+Worker B modules, per-target reports read by Worker A, all ok with standard axioms only (Worker B owns these files, Worker A only read the reports):
+
+| Module (ED/) | Commit | Run | Gated targets |
+| --- | --- | --- | --- |
+| DeuringGeomEnd2 | 426896d | 46204110260 | 19 |
+| DeuringGeomEnd3 | 4275c17 | 46204790926 | 4 |
+| DeuringHurwitzAction | 5983594 | 46205528443 | 6 |
+| DeuringE4Link | 6b59335 | 46206119222 | 9 |
+| DeuringHurwitzE3 | bc05d3a | 46206835569 | 5 |
+
+Inherited evidence, not re-read in this consolidation: DeuringVertexBridge7 (14), DeuringSpectral7 (11), DeuringSpectralEY7 (12) from the earlier entry; Frobenius and Trace per-target reports (runs 46185970896, 46188538967) are still unread, so their rows are not upgraded. DeuringGeomEnd (run 46202703034) was not re-read per-target here. DeuringRealizationCore (Worker B, b0aefde, workflow 601427d) is not yet imported and not yet read.
+
+What was established (Worker A):
+- Cardinality: general cardinality of GL2, PGL2, Y_p and the p=7 specializations.
+- Skolem-Noether (elementary, for M_2(K), K a field): every K-algebra automorphism of M_2(K) is conjugation by a unit; exists_conj_two for two algebra isomorphisms A to M_2(K).
+- TransportGen: uniform transport of the quotient and spectral setup along an arbitrary conjugator B, with a global sign chi(B) = +-1, no determinant assumption.
+- HurwitzRho: redHom : O_H to M_2(F_p) is a ring homomorphism, surjective (redHom_surj) with kernel p times O_H (redHom_ker, redHom_smul_p). exists_algEquiv: any surjective ring homomorphism sigma : O_H to M_2(F_p) killing p times O_H equals alpha composed with redHom for an F_p-algebra automorphism alpha. conj_of_surj and conj_two give the unit conjugators. These do not assume their conclusions; the hypotheses are surjectivity of sigma and the kernel condition.
+
+What is NOT established: no geometric representation of O_H on E[p]; no dimension-two statement for E[p]; no Hecke correspondence compatibility, degrees, duals or purity; no RPEigen.
+
+Integration: DeuringIntegration.lean imports (30 lines incl. Mathlib) the Worker A modules above and the Worker B modules GeomEnd, GeomEnd2, GeomEnd3, HurwitzAction, E4Link, HurwitzE3, each added only after its green run. Runs: fe63d08 (HurwitzRho import) run 46207094705 green; e6415d9 (Worker B imports) run 46207385442 green. The integration workflow has a single target, DeuringIntegration.marker, so it certifies that all imported modules compile together in one environment; it is not a per-theorem axiom report. Correction: the earlier Worker A entry (d818ef4) spoke of integration imports as if added before the corresponding modules were pushed; imports were in fact added only after green runs.
+
+Deferred: an adapter lemma showing that a unital F_p-algebra homomorphism M_2(F_p) to M_2(F_p) is bijective (simplicity via matrix units, plus finite dimension). It is needed only when Worker B supplies the exact sigma-bar signature; a hand proof sketch exists, not tested in Lean.
+
+Dependency statement for Worker B: supply, for the same p, h2, xs, ys, hxy as DeuringHurwitzRho, (1) dim over F_p of E[p] equals 2, (2) a unital F_p-algebra homomorphism sigma-bar from O_H/pO_H to End_Fp(E[p]) (or an integral ring homomorphism sigma killing p times O_H), stating which, (3) a basis identifying the target with M_2(F_p), (4) compatibility with the geometric automorphism action (GamE). Do not assume a point-group endomorphism is an algebraic endomorphism. Worker A then supplies the adapter, the conjugator via exists_conj_two, and the uniform spectral transport.
