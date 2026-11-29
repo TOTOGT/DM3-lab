@@ -8,6 +8,9 @@ on:
       - euler/lean/EulerLean/ED/EDd1.lean
       - euler/lean/EulerLean/ED/EDd2.lean
       - euler/lean/EulerLean/ED/EDd3.lean
+      - euler/lean/EulerLean/ED/EDd4.lean
+      - euler/lean/EulerLean/ED/EDd5.lean
+      - euler/lean/EulerLean/ED/EDc11.lean
       - euler/lean/EulerLean/ED/EDc6.lean
       - euler/lean/EulerLean/StageA4o.lean
       - .github/workflows/euler-spectral-d1.yml
@@ -21,3 +24,5 @@ jobs:
         EDd1 EDd1.hn_prime_card EDd1.Tn_norm_le EDd1.Tl_eig_norm_le EDd1.trivial_bound
         EDd2 EDd2.eq_case_aux EDd2.eq_case_local EDd2.eq_case_neighbor_max
         EDd3 EDd3.eq_case_nb EDd3.step_prop EDd3.step2_prop EDd3.reach_prop EDd3.strict_bound_of_evenConn
+        EDd4 EDd4.step_chi EDd4.chi_sq_one EDd4.step2_chi EDd4.reach_chi EDd4.evenConn_iff
+        EDd5 EDd5.rightAct EDd5.rhoT_unit_mul_star EDd5.Hn_nonempty EDd5.S_inv EDd5.S_mul_Gam EDd5.Gam_subset_SS EDd5.Gam_le_Wsub EDd5.eps_sq EDd5.chiP_S EDd5.Wsub_le_ker EDd5.step_vtx EDd5.step_symm EDd5.step2_symm EDd5.step2_vtx EDd5.reach_symm EDd5.evenConn_iff_gen EDd5.evenConn_iff_eq_ker EDd5.Tl_oneY_eq EDd5.Tl_chiE_eq EDd5.Tl_matrix
