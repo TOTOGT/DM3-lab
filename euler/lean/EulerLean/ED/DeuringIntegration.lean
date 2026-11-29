@@ -19,6 +19,7 @@ import DeuringSpectralEY7
 import DeuringCardinality
 import DeuringTransportGen
 import DeuringSkolemNoether
+import DeuringHurwitzRho
 import DeuringGeomEnd
 import EDc4
 import EDc8
