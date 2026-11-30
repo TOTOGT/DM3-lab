@@ -1,0 +1,27 @@
+name: Euler arithmetic layer EDd7-EDd9 + EulerP2 (Lean)
+# One consolidated run. The only push trigger is this file's own path on euler-p2-ci, so the
+# push that first adds this file starts exactly one run and pushes touching other files start none.
+# workflow_dispatch is kept for later manual runs once the file exists on the default branch.
+# Reuses the existing proof-lane workflow: build_cached.py resolves the import closure
+# (StageA4o -> EDd1 -> EDd7/EDd8 -> EDd9; StageA4o -> EulerP2 -> EulerP2Ext), compiles it in
+# dependency order with the pinned Lean 4.32 environment, and check_axioms.py requires an exact
+# report for every listed declaration containing only propext / Classical.choice / Quot.sound.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - euler-p2-ci
+    paths:
+      - .github/workflows/euler-p2.yml
+permissions:
+  contents: read
+jobs:
+  arithmetic:
+    uses: ./.github/workflows/euler-proof-cache.yml
+    with:
+      targets: |
+        EDd7 EDd7.left_min_gen EDd7.Q3_ker_line EDd7.Q5_ideal EDd7.Q2_rank_one EDd7.Q4_ker_unit EDd7.Q6_same_kernel EDd7.disjoint EDd7.Fib_orbit EDd7.Q7_fibre_card EDd7.Q7_exists EDd7.Q8_sum EDd7.mk_rhoT_unit_mul EDd7.Tl_eq_projective_sum
+        EDd8 EDd8.wt_zero EDd8.red_eq_iff EDd8.wt_of_sub EDd8.theta_eq_Tn EDd8.theta_one EDd8.normalized_coeff EDd8.normalized_coeff_Tl EDd8.theta_coset_decomp EDd8.theta_Tn_rel EDd8.wt_red_eq EDd8.mk_gam_mul EDd8.cosetCount_lift
+        EDd9 EDd9.theta_eq_zero_of_dvd EDd9.theta_Tn_rel_all EDd9.Wt_smul EDd9.det_fibre_transitive EDd9.sum_Fu EDd9.sum_FuCu EDd9.Sd_scal EDd9.Te_zero EDd9.orth_sums EDd9.Sd_zero EDd9.sum_psi_zero EDd9.cancellation
+        EulerP2 EulerP2.splitting_lift_p_sq EulerP2.red_p_sq_mul EulerP2.red_p_sq_det EulerP2.red_p_sq_surj EulerP2.red_p_sq_ker EulerP2.red_p_sq_compat EulerP2.sl2_lift_general EulerP2.sl2_lift_p_sq
+        EulerP2Ext EulerP2.red_p_sq_add EulerP2.red_p_sq_zero EulerP2.red_p_sq_one EulerP2.red_p_sq_neg EulerP2.red_p_sq_sub EulerP2.red_p_sq_ker_reverse EulerP2.red_p_sq_ker_iff EulerP2.red_p_sq_eq_iff EulerP2.redHom EulerP2.redHom_surjective EulerP2.redHom_ker
