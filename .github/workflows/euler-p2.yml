@@ -1,11 +1,14 @@
 name: Euler arithmetic layer EDd7-EDd9 + EulerP2 + EulerP2F-I (Lean)
-# One consolidated run. The only push trigger is this file's own path on euler-p2-ci, so the
-# push that first adds this file starts exactly one run and pushes touching other files start none.
+# One consolidated run. The only push trigger is this file's own path on euler-p2-ci, so a push
+# that changes this file starts exactly one run and pushes touching other files start none.
 # workflow_dispatch is kept for later manual runs once the file exists on the default branch.
-# Reuses the existing proof-lane workflow: build_cached.py resolves the import closure
-# (StageA4o -> EDd1 -> EDd7/EDd8 -> EDd9; StageA4o -> EulerP2 -> EulerP2Ext), compiles it in
-# dependency order with the pinned Lean 4.32 environment, and check_axioms.py requires an exact
-# report for every listed declaration containing only propext / Classical.choice / Quot.sound.
+# Reuses the proof-lane workflow through euler-proof-cache-p2.yml, a copy of euler-proof-cache.yml
+# whose only differences are (a) a parser self-test step and (b) check_axioms_apos.py, which accepts
+# declaration names containing apostrophes (Psi_T', Psi_S') while still matching names exactly.
+# build_cached.py resolves the import closure (StageA4o -> EDd1 -> EDd7/EDd8 -> EDd9;
+# StageA4o -> EulerP2 -> EulerP2Ext -> EulerP2F; EulerP2G -> EulerP2H -> EulerP2I), compiles it in
+# dependency order with the pinned Lean 4.32 environment, and the checker requires an exact report
+# for every listed declaration containing only propext / Classical.choice / Quot.sound.
 on:
   workflow_dispatch:
   push:
@@ -17,7 +20,7 @@ permissions:
   contents: read
 jobs:
   arithmetic:
-    uses: ./.github/workflows/euler-proof-cache.yml
+    uses: ./.github/workflows/euler-proof-cache-p2.yml
     with:
       targets: |
         EDd7 EDd7.left_min_gen EDd7.Q3_ker_line EDd7.Q5_ideal EDd7.Q2_rank_one EDd7.Q4_ker_unit EDd7.Q6_same_kernel EDd7.disjoint EDd7.Fib_orbit EDd7.Q7_fibre_card EDd7.Q7_exists EDd7.Q8_sum EDd7.mk_rhoT_unit_mul EDd7.Tl_eq_projective_sum
