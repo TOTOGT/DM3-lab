@@ -1,0 +1,69 @@
+# Scratch-branch CI: (1) F8 files Cocycle.lean and Theta1.lean; (2) the split StageA4l/m_generic/m/n/o chain.
+# Gate: every file compiles with exit 0, no 'sorry', every axiom report within {propext, Classical.choice, Quot.sound}.
+# Touches no production workflow. Run: push of this file's path on the scratch branch, or Actions > Run workflow.
+name: Euler F8 + A4 split (Lean)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/euler-f8-a4split.yml'
+
+jobs:
+  f8a4:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: euler/lean
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- --default-toolchain none -y
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+      - name: Fetch Mathlib cache
+        run: |
+          set -euxo pipefail
+          lake update
+          lake exe cache get || echo "::warning::cache get failed; Mathlib will build from source"
+      - name: Compile F8 files
+        run: |
+          set -uxo pipefail
+          W=$GITHUB_WORKSPACE/ci_f8; mkdir -p $W
+          export LEAN_PATH="$(lake env printenv LEAN_PATH)"
+          for m in Cocycle Theta1; do
+            lean EulerLean/F8/$m.lean 2>&1 | tee $W/$m.out
+            [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "::error::$m failed"; exit 1; }
+            if grep -nE "(^|[^a-zA-Z_])sorry|: error" $W/$m.out; then echo "::error::sorry/error in $m"; exit 1; fi
+          done
+          cat $W/Cocycle.out $W/Theta1.out > $W/f8_axioms.txt
+      - name: Compile split A4 chain
+        run: |
+          set -uxo pipefail
+          W=$GITHUB_WORKSPACE/ci_a4; mkdir -p $W
+          cp EulerLean/StageA4k.lean EulerLean/Bridge.lean $W/
+          cp EulerLean/A4split/*.lean $W/
+          export LEAN_PATH="$(lake env printenv LEAN_PATH):$W"
+          for m in StageA4k Bridge StageA4l StageA4m_generic StageA4m StageA4n StageA4o; do
+            echo "::group::$m"
+            lean -R $W -o $W/$m.olean $W/$m.lean 2>&1 | tee $W/$m.out
+            rc=${PIPESTATUS[0]}
+            echo "::endgroup::"
+            [ $rc -eq 0 ] || { echo "::error::$m failed (exit $rc)"; exit 1; }
+            if grep -nE "(^|[^a-zA-Z_])sorry|: error" $W/$m.out; then echo "::error::sorry/error in $m"; exit 1; fi
+          done
+          cat > $W/Axioms.lean <<'LEAN'
+          import StageA4o
+          #print axioms SectionA4o.pointwise_Kp
+          #print axioms SectionA4o.pointwise_OK
+          #print axioms SectionA4o.const_OK
+          #print axioms SectionA4o.qci_mem
+          #print axioms SectionA4o.Kp_has_nonsquare
+          LEAN
+          lean -R $W $W/Axioms.lean 2>&1 | tee $W/a4_axioms.txt
+      - name: Axiom gate
+        run: |
+          set -uxo pipefail
+          python3 agents/check_axioms.py $GITHUB_WORKSPACE/ci_f8/f8_axioms.txt law_all_SL2Z T1_S T4_S | tee -a "$GITHUB_STEP_SUMMARY" || exit 1
+          python3 agents/check_axioms.py $GITHUB_WORKSPACE/ci_a4/a4_axioms.txt SectionA4o.pointwise_Kp SectionA4o.pointwise_OK SectionA4o.const_OK SectionA4o.qci_mem SectionA4o.Kp_has_nonsquare | tee -a "$GITHUB_STEP_SUMMARY"
