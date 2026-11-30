@@ -1,0 +1,40 @@
+== stable, eps=0.3, sigma=-0.05: D=8, K=24 times, 150 directions -> |T|=3600
+   E sup (MC, finite T)      = 0.8121 +/- 0.0034      E sup_t |delta_t| (whole sphere) = 0.9680
+   chaining upper bound (greedy admissible seq.) sup_u sum 2^(n/2) d(u,T_n) = 3.5609
+   Dudley-type sum  sum 2^(n/2) r_n = 3.8058   (greedy radii r_n = [np.float64(0.483), np.float64(0.477), np.float64(0.463), np.float64(0.314), np.float64(0.209), np.float64(0.0)])
+   Sudakov-type scale max_k r_k sqrt(log k) = 0.5868   (universal constant not claimed)
+   sigma_max = 0.5028;  Borell-TIS: r/sigma, empirical P(sup>E+r), bound exp(-r^2/2sigma^2):
+      r/sigma=0.5:  0.1290  <=  0.8825
+      r/sigma=1.0:  0.0288  <=  0.6065
+      r/sigma=1.5:  0.0047  <=  0.3247
+      r/sigma=2.0:  0.0003  <=  0.1353
+== growing consensus mode, eps=0.3, sigma=+0.05: D=8, K=24 times, 150 directions -> |T|=3600
+   E sup (MC, finite T)      = 1.0524 +/- 0.0057      E sup_t |delta_t| (whole sphere) = 1.2820
+   chaining upper bound (greedy admissible seq.) sup_u sum 2^(n/2) d(u,T_n) = 4.2985
+   Dudley-type sum  sum 2^(n/2) r_n = 5.1472   (greedy radii r_n = [np.float64(0.752), np.float64(0.749), np.float64(0.688), np.float64(0.366), np.float64(0.231), np.float64(0.0)])
+   Sudakov-type scale max_k r_k sqrt(log k) = 0.8731   (universal constant not claimed)
+   sigma_max = 0.8290;  Borell-TIS: r/sigma, empirical P(sup>E+r), bound exp(-r^2/2sigma^2):
+      r/sigma=0.5:  0.1298  <=  0.8825
+      r/sigma=1.0:  0.0293  <=  0.6065
+      r/sigma=1.5:  0.0055  <=  0.3247
+      r/sigma=2.0:  0.0005  <=  0.1353
+== no dispersal eps=0, sigma=-0.05: D=8, K=24 times, 150 directions -> |T|=3600
+   E sup (MC, finite T)      = 1.2904 +/- 0.0041      E sup_t |delta_t| (whole sphere) = 1.5482
+   chaining upper bound (greedy admissible seq.) sup_u sum 2^(n/2) d(u,T_n) = 5.1705
+   Dudley-type sum  sum 2^(n/2) r_n = 5.3034   (greedy radii r_n = [np.float64(0.538), np.float64(0.529), np.float64(0.527), np.float64(0.518), np.float64(0.374), np.float64(0.0)])
+   Sudakov-type scale max_k r_k sqrt(log k) = 0.9528   (universal constant not claimed)
+   sigma_max = 0.5028;  Borell-TIS: r/sigma, empirical P(sup>E+r), bound exp(-r^2/2sigma^2):
+      r/sigma=0.5:  0.1660  <=  0.8825
+      r/sigma=1.0:  0.0377  <=  0.6065
+      r/sigma=1.5:  0.0077  <=  0.3247
+      r/sigma=2.0:  0.0015  <=  0.1353
+== strong dispersal eps=1.0, sigma=-0.05: D=8, K=24 times, 150 directions -> |T|=3600
+   E sup (MC, finite T)      = 0.7248 +/- 0.0035      E sup_t |delta_t| (whole sphere) = 0.8995
+   chaining upper bound (greedy admissible seq.) sup_u sum 2^(n/2) d(u,T_n) = 2.9121
+   Dudley-type sum  sum 2^(n/2) r_n = 3.4294   (greedy radii r_n = [np.float64(0.489), np.float64(0.469), np.float64(0.427), np.float64(0.292), np.float64(0.15), np.float64(0.0)])
+   Sudakov-type scale max_k r_k sqrt(log k) = 0.5679   (universal constant not claimed)
+   sigma_max = 0.5547;  Borell-TIS: r/sigma, empirical P(sup>E+r), bound exp(-r^2/2sigma^2):
+      r/sigma=0.5:  0.1148  <=  0.8825
+      r/sigma=1.0:  0.0165  <=  0.6065
+      r/sigma=1.5:  0.0027  <=  0.3247
+      r/sigma=2.0:  0.0000  <=  0.1353

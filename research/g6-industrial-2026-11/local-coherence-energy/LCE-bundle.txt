@@ -1,0 +1,574 @@
+######## LCE_Basic.lean  sha256=9e6f066322ab351e9e8b429c2d6f69bac2a032b8fd2bb78ad0bb742544b1fd5f
+import Mathlib
+
+/-!
+# LCE_Basic.lean : Local Coherence Energy, elementary layer LC1-LC3 (scratch, UNREVIEWED, cloud-compiled only)
+
+Source of the construction: the supplied paper "The Local Coherence Energy of Automorphic L-Functions" (author not
+identified on the supplied page image; attribution to be completed from the original).  This file proves ONLY
+elementary algebra about the Moebius map  w_ρ(τ) = 1 - (2a-1)/(a + iτ - ρ):
+  LC1  |w|² = 1 + (2a-1)(2β-1)/((a-β)²+(τ-γ)²)
+  LC2  the three stability regimes (contraction / neutral / expansion) for a > 1/2
+  LC3  reflection ρ ↦ 1 - conj ρ gives  w = 1 / conj(w)  and antisymmetric growth exponents κ = log|w|.
+No L-function, no zeros, no Riemann hypothesis content.
+-/
+
+open Complex
+
+namespace LCE
+
+/-- the Möbius factor `w_ρ(τ) = 1 - (2a-1)/(a + iτ - ρ)` -/
+noncomputable def wmap (a : ℝ) (ρ : ℂ) (τ : ℝ) : ℂ := 1 - (2 * a - 1) / ((a : ℂ) + τ * I - ρ)
+
+/-- the stability exponent `κ_ρ(τ) = log |w_ρ(τ)|` -/
+noncomputable def kappa (a : ℝ) (ρ : ℂ) (τ : ℝ) : ℝ := Real.log ‖wmap a ρ τ‖
+
+theorem den_ne_zero (a : ℝ) (ρ : ℂ) (τ : ℝ) (hden : (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 ≠ 0) :
+    (a : ℂ) + τ * I - ρ ≠ 0 := by
+  intro h
+  apply hden
+  have h1 := congrArg Complex.re h
+  have h2 := congrArg Complex.im h
+  simp at h1 h2
+  have e1 : a - ρ.re = 0 := h1
+  have e2 : τ - ρ.im = 0 := h2
+  rw [e1, e2]; norm_num
+
+/-- LC1: the norm identity -/
+theorem normSq_wmap (a : ℝ) (ρ : ℂ) (τ : ℝ) (hden : (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 ≠ 0) :
+    Complex.normSq (wmap a ρ τ) = 1 + (2 * a - 1) * (2 * ρ.re - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2) := by
+  have hz := den_ne_zero a ρ τ hden
+  have hw : wmap a ρ τ = ((a : ℂ) + τ * I - ρ - (2 * a - 1)) / ((a : ℂ) + τ * I - ρ) := by
+    unfold wmap; field_simp
+  rw [hw, map_div₀]
+  have hn : Complex.normSq ((a : ℂ) + τ * I - ρ) = (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 := by
+    simp [Complex.normSq_apply]; ring
+  rw [hn]
+  have hm : Complex.normSq ((a : ℂ) + τ * I - ρ - (2 * a - 1)) = (a - ρ.re - (2 * a - 1)) ^ 2 + (τ - ρ.im) ^ 2 := by
+    simp [Complex.normSq_apply]; ring
+  rw [hm]
+  field_simp
+  ring
+
+theorem norm_sq_wmap (a : ℝ) (ρ : ℂ) (τ : ℝ) (hden : (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 ≠ 0) :
+    ‖wmap a ρ τ‖ ^ 2 = 1 + (2 * a - 1) * (2 * ρ.re - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2) := by
+  rw [Complex.sq_norm]; exact normSq_wmap a ρ τ hden
+
+/-- the denominator is positive as soon as it is nonzero -/
+theorem den_pos (a : ℝ) (ρ : ℂ) (τ : ℝ) (hden : (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 ≠ 0) :
+    0 < (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 :=
+  lt_of_le_of_ne (by positivity) (Ne.symm hden)
+
+/-- LC2 (contraction): `β < 1/2 ⇔ |w| < 1` -/
+theorem norm_lt_one_iff (a : ℝ) (ha : 1 / 2 < a) (ρ : ℂ) (τ : ℝ)
+    (hden : (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 ≠ 0) : ‖wmap a ρ τ‖ < 1 ↔ ρ.re < 1 / 2 := by
+  have hD := den_pos a ρ τ hden
+  have hK : 0 < 2 * a - 1 := by linarith
+  have hq : 0 < (2 * a - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2) := div_pos hK hD
+  have hid := norm_sq_wmap a ρ τ hden
+  have hmul : (2 * a - 1) * (2 * ρ.re - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2) =
+      (2 * ρ.re - 1) * ((2 * a - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2)) := by ring
+  rw [hmul] at hid
+  have h0 : 0 ≤ ‖wmap a ρ τ‖ := norm_nonneg _
+  constructor
+  · intro h
+    by_contra h'
+    replace h' := not_lt.1 h'
+    have : 0 ≤ (2 * ρ.re - 1) * ((2 * a - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2)) :=
+      mul_nonneg (by linarith) hq.le
+    nlinarith
+  · intro h
+    have : (2 * ρ.re - 1) * ((2 * a - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2)) < 0 :=
+      mul_neg_of_neg_of_pos (by linarith) hq
+    nlinarith
+
+/-- LC2 (neutral): `β = 1/2 ⇔ |w| = 1` -/
+theorem norm_eq_one_iff' (a : ℝ) (ha : 1 / 2 < a) (ρ : ℂ) (τ : ℝ)
+    (hden : (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 ≠ 0) : ‖wmap a ρ τ‖ = 1 ↔ ρ.re = 1 / 2 := by
+  have hD := den_pos a ρ τ hden
+  have hK : 0 < 2 * a - 1 := by linarith
+  have hid := norm_sq_wmap a ρ τ hden
+  have h0 : 0 ≤ ‖wmap a ρ τ‖ := norm_nonneg _
+  constructor
+  · intro h
+    rw [h] at hid
+    have : (2 * a - 1) * (2 * ρ.re - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2) = 0 := by linarith
+    rw [div_eq_zero_iff] at this
+    rcases this with h1 | h1
+    · rcases mul_eq_zero.1 h1 with h2 | h2
+      · exact absurd h2 hK.ne'
+      · linarith
+    · exact absurd h1 hden
+  · intro h
+    rw [h] at hid
+    have : (2 * (1 / 2 : ℝ) - 1) = 0 := by norm_num
+    rw [this] at hid
+    simp at hid
+    rcases hid with h | h
+    · exact h
+    · linarith
+
+/-- LC2 (expansion): `β > 1/2 ⇔ |w| > 1` -/
+theorem one_lt_norm_iff' (a : ℝ) (ha : 1 / 2 < a) (ρ : ℂ) (τ : ℝ)
+    (hden : (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 ≠ 0) : 1 < ‖wmap a ρ τ‖ ↔ 1 / 2 < ρ.re := by
+  have hD := den_pos a ρ τ hden
+  have hK : 0 < 2 * a - 1 := by linarith
+  have hq : 0 < (2 * a - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2) := div_pos hK hD
+  have hid := norm_sq_wmap a ρ τ hden
+  have hmul : (2 * a - 1) * (2 * ρ.re - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2) =
+      (2 * ρ.re - 1) * ((2 * a - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2)) := by ring
+  rw [hmul] at hid
+  have h0 : 0 ≤ ‖wmap a ρ τ‖ := norm_nonneg _
+  constructor
+  · intro h
+    by_contra h'
+    replace h' := not_lt.1 h'
+    have : (2 * ρ.re - 1) * ((2 * a - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2)) ≤ 0 :=
+      mul_nonpos_of_nonpos_of_nonneg (by linarith) hq.le
+    nlinarith
+  · intro h
+    have : 0 < (2 * ρ.re - 1) * ((2 * a - 1) / ((a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2)) :=
+      mul_pos (by linarith) hq
+    nlinarith
+
+/-- LC3: reciprocal identity for the reflection `ρ ↦ 1 - conj ρ`.
+Hypotheses: `z = a + iτ - ρ ≠ 0` and `1 - a + iτ - ρ ≠ 0` (equivalently `w_ρ ≠ 0`). -/
+theorem wmap_reflect (a : ℝ) (ρ : ℂ) (τ : ℝ) (h1 : (a : ℂ) + τ * I - ρ ≠ 0)
+    (h2 : (1 : ℂ) - a + τ * I - ρ ≠ 0) :
+    wmap a (1 - (starRingEnd ℂ) ρ) τ = ((starRingEnd ℂ) (wmap a ρ τ))⁻¹ := by
+  have e1 : (a : ℂ) + τ * I - (1 - (starRingEnd ℂ) ρ) = -(starRingEnd ℂ) ((1 : ℂ) - a + τ * I - ρ) := by
+    simp [map_sub, map_add, map_mul, Complex.conj_ofReal, Complex.conj_I]; ring
+  have e3 : -(starRingEnd ℂ) ((1 : ℂ) - a + τ * I - ρ) - (2 * (a : ℂ) - 1) =
+      -(starRingEnd ℂ) ((a : ℂ) + τ * I - ρ) := by
+    simp [map_sub, map_add, map_mul, Complex.conj_ofReal, Complex.conj_I]; ring
+  have c2 : (starRingEnd ℂ) ((1 : ℂ) - a + τ * I - ρ) ≠ 0 := (map_ne_zero (starRingEnd ℂ)).2 h2
+  have hw : ∀ (z : ℂ), z ≠ 0 → 1 - (2 * (a : ℂ) - 1) / z = (z - (2 * a - 1)) / z := by
+    intro z hz; field_simp
+  have c1' : -(starRingEnd ℂ) ((1 : ℂ) - a + τ * I - ρ) ≠ 0 := neg_ne_zero.2 c2
+  have hw2 := hw _ c1'
+  have hd : (a : ℂ) + τ * I - ρ - (2 * a - 1) = (1 : ℂ) - a + τ * I - ρ := by ring
+  unfold wmap
+  rw [hw _ h1, e1, hw2, e3, hd, map_div₀, inv_div, neg_div_neg_eq]
+
+/-- reciprocal moduli -/
+theorem norm_wmap_reflect (a : ℝ) (ρ : ℂ) (τ : ℝ) (h1 : (a : ℂ) + τ * I - ρ ≠ 0)
+    (h2 : (1 : ℂ) - a + τ * I - ρ ≠ 0) :
+    ‖wmap a (1 - (starRingEnd ℂ) ρ) τ‖ = ‖wmap a ρ τ‖⁻¹ := by
+  rw [wmap_reflect a ρ τ h1 h2, norm_inv, RCLike.norm_conj]
+
+/-- LC3: the stability exponents occur in opposite pairs -/
+theorem kappa_reflect (a : ℝ) (ρ : ℂ) (τ : ℝ) (h1 : (a : ℂ) + τ * I - ρ ≠ 0)
+    (h2 : (1 : ℂ) - a + τ * I - ρ ≠ 0) :
+    kappa a (1 - (starRingEnd ℂ) ρ) τ = -kappa a ρ τ := by
+  unfold kappa
+  rw [norm_wmap_reflect a ρ τ h1 h2, Real.log_inv]
+
+/-- the critical line is the fixed locus of the reflection -/
+theorem reflect_eq_self_iff (ρ : ℂ) : 1 - (starRingEnd ℂ) ρ = ρ ↔ ρ.re = 1 / 2 := by
+  constructor
+  · intro h
+    have := congrArg Complex.re h
+    simp at this
+    linarith
+  · intro h
+    apply Complex.ext <;> simp [h]
+    norm_num
+
+theorem wmap_ne_zero (a : ℝ) (ρ : ℂ) (τ : ℝ) (hden : (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 ≠ 0)
+    (h2 : (1 : ℂ) - a + τ * I - ρ ≠ 0) : wmap a ρ τ ≠ 0 := by
+  have hz := den_ne_zero a ρ τ hden
+  have : wmap a ρ τ = ((a : ℂ) + τ * I - ρ - (2 * a - 1)) / ((a : ℂ) + τ * I - ρ) := by
+    unfold wmap; field_simp
+  rw [this]
+  have hd : (a : ℂ) + τ * I - ρ - (2 * a - 1) = (1 : ℂ) - a + τ * I - ρ := by ring
+  rw [hd]; exact div_ne_zero h2 hz
+
+/-- the critical line is the zero locus of the stability exponent (for `w_ρ ≠ 0`) -/
+theorem kappa_eq_zero_iff (a : ℝ) (ha : 1 / 2 < a) (ρ : ℂ) (τ : ℝ)
+    (hden : (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 ≠ 0) (h2 : (1 : ℂ) - a + τ * I - ρ ≠ 0) :
+    kappa a ρ τ = 0 ↔ ρ.re = 1 / 2 := by
+  have hn : 0 < ‖wmap a ρ τ‖ := norm_pos_iff.2 (wmap_ne_zero a ρ τ hden h2)
+  rw [← norm_eq_one_iff' a ha ρ τ hden]
+  unfold kappa
+  constructor
+  · intro h
+    rcases Real.log_eq_zero.1 h with h | h | h
+    · exact absurd h hn.ne'
+    · exact h
+    · linarith
+  · intro h; rw [h]; simp
+
+/-- sign of the stability exponent: `κ > 0 ⇔ β > 1/2` -/
+theorem kappa_pos_iff (a : ℝ) (ha : 1 / 2 < a) (ρ : ℂ) (τ : ℝ)
+    (hden : (a - ρ.re) ^ 2 + (τ - ρ.im) ^ 2 ≠ 0) (h2 : (1 : ℂ) - a + τ * I - ρ ≠ 0) :
+    0 < kappa a ρ τ ↔ 1 / 2 < ρ.re := by
+  have hn : 0 < ‖wmap a ρ τ‖ := norm_pos_iff.2 (wmap_ne_zero a ρ τ hden h2)
+  rw [← one_lt_norm_iff' a ha ρ τ hden]
+  unfold kappa
+  exact Real.log_pos_iff hn.le
+
+end LCE
+
+#print axioms LCE.normSq_wmap
+#print axioms LCE.norm_sq_wmap
+#print axioms LCE.norm_lt_one_iff
+#print axioms LCE.norm_eq_one_iff'
+#print axioms LCE.one_lt_norm_iff'
+#print axioms LCE.wmap_reflect
+#print axioms LCE.norm_wmap_reflect
+#print axioms LCE.kappa_reflect
+#print axioms LCE.reflect_eq_self_iff
+#print axioms LCE.wmap_ne_zero
+#print axioms LCE.kappa_eq_zero_iff
+#print axioms LCE.kappa_pos_iff
+
+######## LCE_Basic.out  sha256=df6274fb677a4813cb25b40e194c291313f4129c398bdadcc58460f00457f43f
+'LCE.normSq_wmap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.norm_sq_wmap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.norm_lt_one_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.norm_eq_one_iff'' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.one_lt_norm_iff'' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.wmap_reflect' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.norm_wmap_reflect' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.kappa_reflect' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.reflect_eq_self_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.wmap_ne_zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.kappa_eq_zero_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.kappa_pos_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+######## LCE_Coeff.lean  sha256=a0139238b68290f93e9380e20a52df9f343860c031ce37812122db6b9accf049
+import Mathlib
+
+/-!
+# LCE_Coeff.lean : LC7 (finite algebraic part only), scratch, UNREVIEWED, cloud-compiled only.
+
+The two purely algebraic coefficient identities behind the paper's §2 and §1:
+  (a) binomial resummation:  Σ_j C(m,j) d^j/(j+1)! · (-1)^{j+1}(j+1)!/u^{j+2} = -(1-d/u)^m / u²
+      (this turns  g^{(j+1)}(A) = (-1)^{j+1}(j+1)! Σ_ρ m_ρ/(A-ρ)^{j+2}  into  -d² Σ_ρ m_ρ w_ρ^{n-1}/(A-ρ)²),
+  (b) Laguerre normalisation:  (1/(m+1)) L^{(1)}_m(x) = Σ_j C(m,j)(-x)^j/(j+1)!.
+NOT proved here: the Hadamard factorisation, the expression of g^{(k)}(A) through zeros, any convergence statement,
+or the automorphic input.  Those are LC7-analytic / LC8 and remain open.
+-/
+
+namespace LCE
+
+theorem binom_resum (m : ℕ) (d u : ℂ) (hu : u ≠ 0) :
+    ∑ j ∈ Finset.range (m + 1), ((m.choose j : ℂ) * d ^ j / ((j + 1).factorial : ℂ)) *
+        ((-1) ^ (j + 1) * ((j + 1).factorial : ℂ) / u ^ (j + 2)) = -(1 - d / u) ^ m / u ^ 2 := by
+  have h : ∀ j ∈ Finset.range (m + 1), ((m.choose j : ℂ) * d ^ j / ((j + 1).factorial : ℂ)) *
+        ((-1) ^ (j + 1) * ((j + 1).factorial : ℂ) / u ^ (j + 2)) =
+      -(1 / u ^ 2) * ((-d / u) ^ j * 1 ^ (m - j) * (m.choose j : ℂ)) := by
+    intro j _
+    have hf : ((j + 1).factorial : ℂ) ≠ 0 := by exact_mod_cast (Nat.factorial_pos _).ne'
+    rw [div_pow, neg_pow d j, one_pow]
+    field_simp
+    ring
+  rw [Finset.sum_congr rfl h, ← Finset.mul_sum, ← add_pow]
+  have : (-d / u + 1) = (1 - d / u) := by ring
+  rw [this]
+  field_simp
+
+/-- generalised Laguerre polynomial `L^{(1)}_m(x) = Σ_{j=0}^m C(m+1, j+1) (-x)^j / j!` -/
+noncomputable def laguerre1 (m : ℕ) (x : ℂ) : ℂ :=
+  ∑ j ∈ Finset.range (m + 1), ((m + 1).choose (j + 1) : ℂ) * (-x) ^ j / (j.factorial : ℂ)
+
+theorem laguerre1_div (m : ℕ) (x : ℂ) :
+    laguerre1 m x / ((m : ℂ) + 1) =
+      ∑ j ∈ Finset.range (m + 1), ((m.choose j : ℂ) * (-x) ^ j / ((j + 1).factorial : ℂ)) := by
+  unfold laguerre1
+  rw [Finset.sum_div]
+  refine Finset.sum_congr rfl (fun j _ => ?_)
+  have h := Nat.add_one_mul_choose_eq m j
+  have h' : ((m : ℂ) + 1) * (m.choose j : ℂ) = ((m + 1).choose (j + 1) : ℂ) * ((j : ℂ) + 1) := by
+    exact_mod_cast h
+  have hm : ((m : ℂ) + 1) ≠ 0 := by exact_mod_cast Nat.succ_ne_zero m
+  have hj : ((j : ℂ) + 1) ≠ 0 := by exact_mod_cast Nat.succ_ne_zero j
+  have hf : (j.factorial : ℂ) ≠ 0 := by exact_mod_cast (Nat.factorial_pos _).ne'
+  rw [Nat.factorial_succ]
+  push_cast
+  field_simp
+  linear_combination (-(-x) ^ j) * h'
+
+end LCE
+
+#print axioms LCE.binom_resum
+#print axioms LCE.laguerre1_div
+
+######## LCE_Coeff.out  sha256=9dcd8f8f7f9b6cae36f6add67f11c1f91b6eec91c3751feacd2a28507fcd8a6a
+'LCE.binom_resum' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.laguerre1_div' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+######## LCE_Statements.lean  sha256=7ca4f32e9f64402ccb07badf2aa1a016f457862daae4ded2fd2b4a8e9eb04e46
+import Mathlib
+
+/-!
+# LCE_Statements.lean : PROPOSED statements for LC4, LC5, LC6 (SCAFFOLD, every proof is `sorry`)
+
+These are statements only.  They type-check; none is proved.  They are NOT receipts and must not be counted as gates.
+All three are abstract (no L-functions, no zeros, no RH content).
+
+  LC4  finite dominant-mode energy theorem
+  LC5  countable extension under uniform summability and w_k → 1 uniformly
+  LC6  oscillatory (critical-line) mean-square limit
+
+Modes are `ι → ℝ → ℂ`; the energy of  C_n(τ) = Σ_k c_k(τ) w_k(τ)^{n-1}  is  E_n = ∫_s^t |C_n|².
+-/
+
+open MeasureTheory Filter Topology Set
+
+namespace LCE
+
+/-- LC4. Finite family of continuous modes with nowhere-vanishing amplitudes, whose moduli are pairwise distinct on
+every subinterval, and at least one expanding mode.  Then `E_n^{1/n} → (sup_k sup_I |w_k|)²`. -/
+theorem finite_dominant_mode {ι : Type*} [Fintype ι] [Nonempty ι] (s t : ℝ) (hst : s < t)
+    (c w : ι → ℝ → ℂ)
+    (hc : ∀ k, ContinuousOn (c k) (Icc s t)) (hw : ∀ k, ContinuousOn (w k) (Icc s t))
+    (hc0 : ∀ k, ∀ τ ∈ Icc s t, c k τ ≠ 0)
+    (hdist : ∀ j k, j ≠ k → ∀ u v, s ≤ u → u < v → v ≤ t → ∃ τ ∈ Icc u v, ‖w j τ‖ ≠ ‖w k τ‖)
+    (hR : 1 < ⨆ k, ⨆ τ : Icc s t, ‖w k τ‖) :
+    Tendsto (fun n : ℕ => (∫ τ in s..t, ‖∑ k, c k τ * (w k τ) ^ (n - 1)‖ ^ 2) ^ ((1 : ℝ) / n)) atTop
+      (𝓝 ((⨆ k, ⨆ τ : Icc s t, ‖w k τ‖) ^ 2)) := by
+  sorry
+
+/-- LC5. Countable family; amplitudes uniformly summable on `[s,t]`; only finitely many modes exceed `1 + ε` for each
+`ε > 0` (this encodes `w_ρ → 1` uniformly); tie hypothesis as in LC4; at least one expanding mode.  The energy is that
+of the (absolutely convergent) series `C_n = Σ' k, c k * w k ^ (n-1)`. -/
+theorem countable_dominant_mode {ι : Type*} [Countable ι] [Nonempty ι] (s t : ℝ) (hst : s < t)
+    (c w : ι → ℝ → ℂ)
+    (hc : ∀ k, ContinuousOn (c k) (Icc s t)) (hw : ∀ k, ContinuousOn (w k) (Icc s t))
+    (hc0 : ∀ k, ∀ τ ∈ Icc s t, c k τ ≠ 0)
+    (hsum : Summable (fun k => ⨆ τ : Icc s t, ‖c k τ‖))
+    (hlim : ∀ ε > 0, {k | ∃ τ ∈ Icc s t, 1 + ε < ‖w k τ‖}.Finite)
+    (hdist : ∀ j k, j ≠ k → ∀ u v, s ≤ u → u < v → v ≤ t → ∃ τ ∈ Icc u v, ‖w j τ‖ ≠ ‖w k τ‖)
+    (hR : 1 < ⨆ k, ⨆ τ : Icc s t, ‖w k τ‖) :
+    Tendsto (fun n : ℕ => (∫ τ in s..t, ‖∑' k, c k τ * (w k τ) ^ (n - 1)‖ ^ 2) ^ ((1 : ℝ) / n)) atTop
+      (𝓝 ((⨆ k, ⨆ τ : Icc s t, ‖w k τ‖) ^ 2)) := by
+  sorry
+
+/-- LC6. Unimodular modes `w_k = exp (i θ_k)` with `C¹` phases whose derivatives pairwise coincide at only finitely
+many points of `[s,t]`; amplitudes continuous and uniformly summable.  Then the energy converges to the diagonal sum
+`Σ_k ∫_s^t |c_k|²` (finite, and positive if some `c_k ≠ 0`). -/
+theorem critical_line_mean_square {ι : Type*} [Countable ι] (s t : ℝ) (hst : s < t)
+    (c : ι → ℝ → ℂ) (θ : ι → ℝ → ℝ)
+    (hc : ∀ k, ContinuousOn (c k) (Icc s t)) (hθ : ∀ k, ContDiff ℝ 1 (θ k))
+    (hsum : Summable (fun k => ⨆ τ : Icc s t, ‖c k τ‖))
+    (hdiff : ∀ j k, j ≠ k → {τ | τ ∈ Icc s t ∧ deriv (θ j) τ = deriv (θ k) τ}.Finite) :
+    Tendsto (fun n : ℕ =>
+        ∫ τ in s..t, ‖∑' k, c k τ * Complex.exp (Complex.I * ((θ k τ : ℝ) : ℂ) * ((n - 1 : ℕ) : ℂ))‖ ^ 2)
+      atTop (𝓝 (∑' k, ∫ τ in s..t, ‖c k τ‖ ^ 2)) := by
+  sorry
+
+end LCE
+
+######## LCE_Statements.out  sha256=844bdb6da1b5852f300b584e211840a04b576ad436b5e48301c77314fb71e557
+LCE_Statements.lean:22:8: warning: declaration uses `sorry`
+LCE_Statements.lean:35:8: warning: declaration uses `sorry`
+LCE_Statements.lean:50:8: warning: declaration uses `sorry`
+
+######## certC.py  sha256=1448f6218bc0fa53a8eb371258a75758974e3a6701847517873cb887c256caba
+# Certified (ball arithmetic) evaluation of C_n(tau) for zeta, independent of zeros and primes:
+#  C_n = d^2 sum_{j=0}^{n-1} C(n-1,j) d^j (j+2) l_{j+2},  where log F(A+h) = sum l_m h^m,  F = s(s-1) pi^{-s/2} Gamma(s/2) zeta(s)
+import sys
+from flint import acb, acb_series, arb, ctx
+from math import comb
+def Cn(n, a, tau, prec=400):
+    ctx.prec=prec; ctx.cap=n+6
+    d=2*a-1
+    A=acb(a,tau)
+    x=acb_series([A,1])
+    logF = x.log() + (x-1).log() - (x/2)*acb(1).pi().log() + (x/2).lgamma() + x.zeta().log()
+    l=logF.coeffs()
+    tot=acb(0)
+    for j in range(n):
+        tot += comb(n-1,j)*acb(d)**j*(j+2)*l[j+2]
+    return d*d*tot
+if __name__=='__main__':
+    for n in (2,3,4):
+        print(n, Cn(n,2,0.7).str(12))
+
+######## certC.out  sha256=dc85ee198f95400762e81ed6451ae0b0f18d761750f7a3bb187e82970655df54
+2 [0.403404734699 +/- 4.82e-13] + [-0.00800216482416 +/- 2.59e-15]j
+3 [0.388861327826 +/- 2.24e-13] + [-0.0114208602043 +/- 1.44e-15]j
+4 [0.369222202217 +/- 6.47e-14] + [-0.0141785981151 +/- 3.78e-14]j
+
+######## rigC.py  sha256=e31d646ef73baddaa99868e76f156896604b5d104d9b76f66f34590052e22611
+import numpy as np, math, mpmath as mp
+from math import comb
+from flint import acb, ctx
+from certC import Cn
+a=2.0; tau=0.7; d=2*a-1; A=complex(a,tau)
+X=int(1e8)
+# sieve + Lambda
+s=np.ones(X+1,bool); s[:2]=False
+for i in range(2,int(X**.5)+1):
+    if s[i]: s[i*i::i]=False
+P=np.nonzero(s)[0].astype(np.float64); del s
+Ns=[P]; Ls=[np.log(P)]
+q=P*P; k=2
+while True:
+    m=q<=X
+    if not m.any(): break
+    Ns.append(q[m]); Ls.append(np.log(P[m])); q=q[m]*P[m] if False else None; break
+# prime powers p^k, k>=2
+Ns=[P]; Ls=[np.log(P)]
+cur=P.copy(); base=P
+k=2
+while True:
+    cur=base[:len(cur)]*cur if False else cur
+    break
+# simple loop over k
+Ns=[P]; Ls=[np.log(P)]
+k=2
+while 2**k<=X:
+    pk=P**k; m=pk<=X
+    Ns.append(pk[m]); Ls.append(np.log(P[m])); k+=1
+Ns=np.concatenate(Ns); Lam=np.concatenate(Ls)
+lg=np.log(Ns); x=d*lg
+def L1(n,x):
+    L0=np.ones_like(x); L1_=2-x
+    for kk in range(1,n-1):
+        L0,L1_=L1_,((2*kk+2-x)*L1_-(kk+1)*L0)/(kk+1)
+    return L0 if n==1 else L1_
+def gam_pole_cert(n):
+    ctx.prec=200
+    A_=acb(a,tau); tot=acb(0)
+    for j in range(n):
+        tot+= comb(n-1,j)*acb(-d)**j * acb(2)**(-(j+2)) * (acb(j+2)).zeta(A_/2) if False else comb(n-1,j)*acb(-d)**j * acb(2)**(-(j+2)) * acb(j+2).zeta(A_/2)
+    def Sn(u): return (1-d/u)**(n-1)/u**2
+    pol=Sn(A_)+Sn(A_-1)
+    return tot-pol
+def f_bound(n):
+    # f(x)=log x * x^{-a} * P_n(d log x),  P_n(y)=(1/n) sum_j C(n,j+1) y^j/j!
+    def f(xx):
+        u=mp.log(xx); return u*mp.e**(-a*u)*sum(mp.binomial(n,j+1)*(d*u)**j/mp.factorial(j) for j in range(n))/n
+    return f
+def tail_bound(n,X0,c=0.94):
+    f=f_bound(n)
+    main=mp.quad(f,[X0,10**3*X0,mp.inf])
+    # eps(x)=c sqrt(x) valid <=1e19 (Buthe, UNVERIFIED citation); beyond use RS 1.03883x
+    edge=f(X0)*c*mp.sqrt(X0)
+    intE=mp.quad(lambda xx: c*mp.sqrt(xx)*abs(mp.diff(f,xx)),[X0,10*X0,100*X0,mp.inf])
+    rs=1.03883
+    return main, edge, intE, main+edge+intE
+for n in (2,3,4):
+    Cc=Cn(n,a,tau)
+    gp=gam_pole_cert(n)
+    terms=Lam*lg*np.exp(-A*lg)*L1(n,x)/n
+    ar=d*d*(complex(gp.real.mid(),gp.imag.mid())+terms.sum())
+    diff=abs(ar-complex(Cc.real.mid(),Cc.imag.mid()))
+    main,edge,intE,tb=tail_bound(n,X)
+    print(f'n={n}: C_cert={Cc.str(10)}   arith(X=1e8)={ar:.10f}  |diff|={diff:.2e}   rigorous-style tail bound*d^2 = {float(d*d*tb):.2e} (main {float(d*d*main):.1e}, edge {float(d*d*edge):.1e}, intE {float(d*d*intE):.1e})')
+
+print('--- signed PNT-integral correction (numerical, NOT interval-certified) ---')
+mp.mp.dps=30
+for n in (2,3,4):
+    Cc=Cn(n,a,tau)
+    gp=gam_pole_cert(n)
+    terms=Lam*lg*np.exp(-A*lg)*L1(n,x)/n
+    ar=d*d*(complex(gp.real.mid(),gp.imag.mid())+terms.sum())
+    def Lm(u): return sum(mp.binomial(n,j+1)*(-d*u)**j/mp.factorial(j) for j in range(n))
+    phi=lambda u: u*mp.e**(-(A-1)*u)*Lm(u)/n   # substituting x=e^u : integral of log x x^{-A} L dx/n = u e^{-(A-1)u} L du
+    tailint=mp.quad(phi,[math.log(X),math.log(X)+20,math.log(X)+80,mp.inf])
+    corr=ar+d*d*complex(tailint)
+    print(f'n={n}: |C_cert - (arith+PNT tail)| = {abs(corr-complex(Cc.real.mid(),Cc.imag.mid())):.2e}')
+
+######## rigC.out  sha256=cadae4f96b7dcdc4d8acc0167c0b9455df1685ae1f6ebe2b63b79c7617ed83d0
+n=2: C_cert=[0.4034047347 +/- 1.49e-12] + [-0.008002164824 +/- 1.63e-13]j   arith(X=1e8)=0.4034260891-0.0080347494j  |diff|=3.90e-05   rigorous-style tail bound*d^2 = 5.28e-05 (main 5.3e-05, edge 4.5e-09, intE 6.1e-09)
+n=3: C_cert=[0.3888613278 +/- 2.63e-11] + [-0.01142086020 +/- 4.31e-12]j   arith(X=1e8)=0.3884994025-0.0108302418j  |diff|=6.93e-04   rigorous-style tail bound*d^2 = 1.10e-03 (main 1.1e-03, edge 8.8e-08, intE 1.2e-07)
+n=4: C_cert=[0.3692222022 +/- 1.71e-11] + [-0.01417859812 +/- 4.94e-12]j   arith(X=1e8)=0.3736039324-0.0219079661j  |diff|=8.88e-03   rigorous-style tail bound*d^2 = 1.78e-02 (main 1.8e-02, edge 1.3e-06, intE 1.9e-06)
+--- signed PNT-integral correction (numerical, NOT interval-certified) ---
+n=2: |C_cert - (arith+PNT tail)| = 8.67e-10
+n=3: |C_cert - (arith+PNT tail)| = 1.48e-08
+n=4: |C_cert - (arith+PNT tail)| = 1.81e-07
+
+######## trunc.py  sha256=792be186f1b8cecfb737ac6b203405be21932ac2c7718a1c46cd3633f2f9a632
+import numpy as np, mpmath as mp, math
+mp.mp.dps=25
+a=10.0; d=2*a-1; tau=0.7; A=a+1j*tau
+def sieve(M):
+    s=np.ones(M+1,bool); s[:2]=False
+    for i in range(2,int(M**.5)+1):
+        if s[i]: s[i*i::i]=False
+    return np.nonzero(s)[0]
+M=2_000_000
+P=sieve(M)
+Ns=[];Lam=[]
+for p in P:
+    q=int(p)
+    while q<=M:
+        Ns.append(q); Lam.append(math.log(p)); q*=int(p)
+Ns=np.array(Ns,float); Lam=np.array(Lam); order=np.argsort(Ns); Ns=Ns[order]; Lam=Lam[order]
+lg=np.log(Ns); x=d*lg
+def L1(n,x):  # L^{(1)}_{n-1}(x) by recurrence, float64
+    L0=np.ones_like(x); L1_=2-x   # L_0, L_1 (alpha=1)
+    if n-1==0: return L0
+    for k in range(1,n-1):
+        L0,L1_=L1_,((2*k+2-x)*L1_-(k+1)*L0)/(k+1)
+    return L1_
+# check against mpmath
+print('recurrence check', L1(20,np.array([5.0]))[0], float(mp.laguerre(19,1,5.0)))
+def S(u): return (1-d/u)**(1)  # placeholder
+def Sn(n,u): return (1-d/u)**(n-1)/u**2
+def gam_pole(n):
+    g=mp.nsum(lambda k: Sn(n,A+2*k),[0,mp.inf]); pol=Sn(n,A)+Sn(n,A-1)
+    return complex(g-pol)
+Z=[mp.zetazero(k) for k in range(1,301)]; T=float(Z[-1].imag)
+def zero_side(n):
+    s=0
+    for r in Z:
+        for rho in (r,mp.conj(r)):
+            w=1-d/(A-rho); s+=-d**2/(A-rho)**2*w**(n-1)
+    f=lambda t:(mp.log(t/(2*mp.pi))/(2*mp.pi))*(1/(A-0.5-1j*t)**2+1/(A-0.5+1j*t)**2)
+    s+=-d**2*mp.quad(f,[T,mp.inf])   # density tail: numerical only
+    return complex(s)
+for n in (30,60):
+    Lg=L1(n,x)
+    terms=Lam*lg*np.exp(-A*lg)*Lg/n
+    Cz=zero_side(n); gp=gam_pole(n)
+    print(f'n={n}  4n/d={4*n/d:.2f}  zero-side C_n={Cz:.5g}')
+    for mult in (1,2,3,4,5,6):
+        X=math.exp(mult*n/d)
+        if X>M: break
+        sel=Ns<=X
+        partial=d**2*(gp+terms[sel].sum())
+        absum=d**2*np.abs(terms[sel]).sum()
+        print(f'  log X/(n/d)={mult}:  |C_n^(X)-C_n|={abs(partial-Cz):.3g}   sum|terms|={absum:.3g}   e^(2n/d)={math.exp(2*n/d):.3g}')
+
+######## turning.py  sha256=5b51297bb9b0d0d978bb6310f45d66cd4f79df75907ab2e337accd9aff2f7b1d
+import mpmath as mp
+mp.mp.dps=60
+def env(n,x,w=1.0):
+    # local max of e^{-x/2}|L^{(1)}_{n-1}| on [x,x+w]
+    best=0
+    for i in range(41):
+        y=x+w*i/40
+        best=max(best,abs(mp.exp(-y/2)*mp.laguerre(n-1,1,y)))
+    return best
+for n in (10,20,40,80):
+    xs=[0.5*k*n/10 for k in range(1,121)]   # up to 6n
+    vals=[(x,env(n,x,0.5*n/10)) for x in xs]
+    base=max(v for x,v in vals if x<n)  # plateau scale in oscillatory zone
+    # x where envelope falls below 1e-3 of plateau, after the peak
+    cross=next(x for x,v in vals if x>n and v<1e-3*base)
+    # envelope relative to oscillatory prediction  n^{1/4} x^{-3/4}/sqrt(pi)  (alpha=1: n^{α/2-1/4} x^{-α/2-1/4})
+    chk=[(x/n, float(env(n,x,0.5*n/10)/(n**0.25*x**-0.75/mp.sqrt(mp.pi)))) for x in (n/2,n,2*n,3*n)]
+    print(n,'x_cross(1e-3)/n =',round(cross/n,2),' ratio env/Szego-envelope at x/n=.5,1,2,3:',[(a,round(b,2)) for a,b in chk])
+
+######## turning.out  sha256=9f558c0228da90dd6b69ae4e1f976249f8dd063e212efeeb4bcb635b8e2733e0
+10 x_cross(1e-3)/n = 5.65  ratio env/Szego-envelope at x/n=.5,1,2,3: [(0.5, 0.89), (1.0, 0.5), (2.0, 0.22), (3.0, 0.93)]
+20 x_cross(1e-3)/n = 5.05  ratio env/Szego-envelope at x/n=.5,1,2,3: [(0.5, 1.01), (1.0, 0.62), (2.0, 0.9), (3.0, 1.34)]
+40 x_cross(1e-3)/n = 4.65  ratio env/Szego-envelope at x/n=.5,1,2,3: [(0.5, 1.02), (1.0, 1.05), (2.0, 1.19), (3.0, 1.41)]
+80 x_cross(1e-3)/n = 4.45  ratio env/Szego-envelope at x/n=.5,1,2,3: [(0.5, 1.01), (1.0, 1.07), (2.0, 1.18), (3.0, 1.41)]
+
+######## hashes.txt  sha256=0a019c5a4ead328097f66b300f2d587d4da9816b180ef7cebb3d78517aa9c272
+9e6f066322ab351e9e8b429c2d6f69bac2a032b8fd2bb78ad0bb742544b1fd5f  LCE_Basic.lean
+df6274fb677a4813cb25b40e194c291313f4129c398bdadcc58460f00457f43f  LCE_Basic.out
+a0139238b68290f93e9380e20a52df9f343860c031ce37812122db6b9accf049  LCE_Coeff.lean
+9dcd8f8f7f9b6cae36f6add67f11c1f91b6eec91c3751feacd2a28507fcd8a6a  LCE_Coeff.out
+7ca4f32e9f64402ccb07badf2aa1a016f457862daae4ded2fd2b4a8e9eb04e46  LCE_Statements.lean
+844bdb6da1b5852f300b584e211840a04b576ad436b5e48301c77314fb71e557  LCE_Statements.out
+1448f6218bc0fa53a8eb371258a75758974e3a6701847517873cb887c256caba  certC.py
+e31d646ef73baddaa99868e76f156896604b5d104d9b76f66f34590052e22611  rigC.py
+5b51297bb9b0d0d978bb6310f45d66cd4f79df75907ab2e337accd9aff2f7b1d  turning.py
+792be186f1b8cecfb737ac6b203405be21932ac2c7718a1c46cd3633f2f9a632  trunc.py
+

@@ -1,0 +1,20 @@
+B1. H = 2 J0 S_x (spin s=(N-1)/2) vs chain J_j=J0 sqrt(j(N-j)): max|diff|
+ N=2: 0.0e+00; N=3: 0.0e+00; N=4: 0.0e+00; N=5: 0.0e+00; N=6: 0.0e+00; N=7: 0.0e+00; N=8: 0.0e+00; N=9: 0.0e+00; N=10: 0.0e+00; N=11: 0.0e+00; N=12: 0.0e+00;
+B2. U(t*), t*=pi/(2J0), J0=1: U = (-i)^(N-1) * antidiag(1)?  F(t)=<N|U|1>=(-i sin J0 t)^(N-1)
+ N=2: |U-(-i)^(N-1)P|=0.0e+00  |F-(-i sin)^(N-1)|=1.1e-16; N=3: |U-(-i)^(N-1)P|=3.3e-16  |F-(-i sin)^(N-1)|=1.1e-16; N=4: |U-(-i)^(N-1)P|=2.2e-16  |F-(-i sin)^(N-1)|=5.6e-17; N=5: |U-(-i)^(N-1)P|=1.1e-15  |F-(-i sin)^(N-1)|=1.1e-16; N=6: |U-(-i)^(N-1)P|=4.4e-16  |F-(-i sin)^(N-1)|=2.8e-17; N=7: |U-(-i)^(N-1)P|=4.4e-16  |F-(-i sin)^(N-1)|=1.4e-17; N=8: |U-(-i)^(N-1)P|=8.9e-16  |F-(-i sin)^(N-1)|=3.5e-17; N=9: |U-(-i)^(N-1)P|=5.6e-16  |F-(-i sin)^(N-1)|=1.7e-17; N=10: |U-(-i)^(N-1)P|=1.5e-15  |F-(-i sin)^(N-1)|=1.0e-17; N=11: |U-(-i)^(N-1)P|=8.3e-16  |F-(-i sin)^(N-1)|=4.5e-17; N=12: |U-(-i)^(N-1)P|=1.2e-15  |F-(-i sin)^(N-1)|=2.8e-17;
+ -> uniform global phase on all mirror pairs: ANY single-excitation superposition is mirror-transferred with a global phase
+
+B3. fractional revival in the Krawtchouk chain: max over t in (0,t*) of |U11|^2+|UN1|^2 (=1 would be FR)
+ N=2: max=1.000000; N=3: max=0.995017; N=4: max=0.992525; N=5: max=0.990046; N=6: max=0.987573; N=7: max=0.985106; N=8: max=0.982645;
+ -> analytic: cos^{2(N-1)}+sin^{2(N-1)} < 1 for N>=3 in (0,pi/2): no FR in pure Krawtchouk chain
+
+B3b. search: N=4 mirror-symmetric chain (a,b,a)+end detunings d(1,0,0,1): does ANY choice give |U11|^2=|U41|^2=1/2 at some T?
+ best cost=2.47e-32 params (a,b,d,T)=[ 4.21988  2.17914 -0.       0.72083] -> FR exists in this 4-parameter family: True
+
+C. Routing by programmed piecewise-constant detunings on a 4-node star (centre 0, leaves 1,2,3); H0=uniform J=1; fidelity of |1>-> target leaf, T=12, K=12 steps
+ controls on nodes [1], target leaf 2: best F=0.5000
+ controls on nodes [1], target leaf 3: best F=0.5000
+ controls on nodes [1, 2, 3], target leaf 2: best F=1.0000
+ controls on nodes [1, 2, 3], target leaf 3: best F=1.0000
+ controls on nodes [0, 1, 2, 3], target leaf 2: best F=1.0000
+ controls on nodes [0, 1, 2, 3], target leaf 3: best F=1.0000

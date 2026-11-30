@@ -1,0 +1,38 @@
+A. DNLS dimer: min <|psi0|^2>/P over t vs lam*P/J (self-trapping if never drops below 1/2)
+  lam*P/J= 1.0: min n0/P=0.000
+  lam*P/J= 2.0: min n0/P=0.000
+  lam*P/J= 3.0: min n0/P=0.000
+  lam*P/J= 3.9: min n0/P=0.000
+  lam*P/J= 4.0: min n0/P=0.000
+  lam*P/J= 4.1: min n0/P=0.610
+  lam*P/J= 5.0: min n0/P=0.800
+  lam*P/J= 8.0: min n0/P=0.933
+  -> transition at lam*P/J = 4 (matches the 4J/(lam P) structure of criticalRadiusNorm; definitions of a,P in CatGT not re-derived)
+
+B. Perfect-state-transfer fidelity under 5% static coupling error / detuning (200 trials), N=6
+  coupling err 0.00, detuning 0.00: mean F=1.000 min F=1.000
+  coupling err 0.05, detuning 0.00: mean F=0.979 min F=0.897
+  coupling err 0.00, detuning 0.05: mean F=0.997 min F=0.988
+  coupling err 0.05, detuning 0.05: mean F=0.975 min F=0.916
+  coupling err 0.01, detuning 0.01: mean F=0.999 min F=0.995
+
+C. Loss: amplitude transfer |U|e^{-g pi}, N=6 PST chain: [np.float64(0.969), np.float64(0.855), np.float64(0.533)]
+
+D. Delay: x1''+2g x1'+w^2 x1 = k x2(t-tau), symmetric; mode x1=x2: s^2+2gs+w^2-k e^{-s tau}=0; max Re(s) over tau
+  g=0.02 k=0.3 tau=0: max Re s(sym mode)=-0.0200   (antisym mode k->-k: -0.0200)
+  g=0.02 k=0.3 tau=0.5: max Re s(sym mode)=-0.0964   (antisym mode k->-k: 0.0494)
+  g=0.02 k=0.3 tau=1: max Re s(sym mode)=-0.1759   (antisym mode k->-k: 0.0922)
+  g=0.02 k=0.3 tau=2: max Re s(sym mode)=-0.1600   (antisym mode k->-k: 0.0996)
+  g=0.02 k=0.3 tau=4: max Re s(sym mode)=0.0734   (antisym mode k->-k: -0.0386)
+  g=0.02 k=0.3 tau=8: max Re s(sym mode)=-0.0277   (antisym mode k->-k: 0.0675)
+
+E. Bose-Hubbard transfer: all M bosons from site 0 to site N-1 at t=pi (Krawczyk couplings, N=4) vs best uniform over t<=30
+  M=1 U=0.0: Krawczyk F(pi)=1.000 (best t<=30: 1.000);  uniform best t<=30=0.973
+  M=1 U=0.2: Krawczyk F(pi)=1.000 (best t<=30: 1.000);  uniform best t<=30=0.973
+  M=1 U=1.0: Krawczyk F(pi)=1.000 (best t<=30: 1.000);  uniform best t<=30=0.973
+  M=2 U=0.0: Krawczyk F(pi)=1.000 (best t<=30: 1.000);  uniform best t<=30=0.946
+  M=2 U=0.2: Krawczyk F(pi)=0.974 (best t<=30: 0.974);  uniform best t<=30=0.871
+  M=2 U=1.0: Krawczyk F(pi)=0.499 (best t<=30: 0.870);  uniform best t<=30=0.660
+  M=3 U=0.0: Krawczyk F(pi)=1.000 (best t<=30: 1.000);  uniform best t<=30=0.920
+  M=3 U=0.2: Krawczyk F(pi)=0.923 (best t<=30: 0.923);  uniform best t<=30=0.717
+  M=3 U=1.0: Krawczyk F(pi)=0.120 (best t<=30: 0.751);  uniform best t<=30=0.231

@@ -1,0 +1,7 @@
+n=2: C_cert=[0.4034047347 +/- 1.49e-12] + [-0.008002164824 +/- 1.63e-13]j   arith(X=1e8)=0.4034260891-0.0080347494j  |diff|=3.90e-05   rigorous-style tail bound*d^2 = 5.28e-05 (main 5.3e-05, edge 4.5e-09, intE 6.1e-09)
+n=3: C_cert=[0.3888613278 +/- 2.63e-11] + [-0.01142086020 +/- 4.31e-12]j   arith(X=1e8)=0.3884994025-0.0108302418j  |diff|=6.93e-04   rigorous-style tail bound*d^2 = 1.10e-03 (main 1.1e-03, edge 8.8e-08, intE 1.2e-07)
+n=4: C_cert=[0.3692222022 +/- 1.71e-11] + [-0.01417859812 +/- 4.94e-12]j   arith(X=1e8)=0.3736039324-0.0219079661j  |diff|=8.88e-03   rigorous-style tail bound*d^2 = 1.78e-02 (main 1.8e-02, edge 1.3e-06, intE 1.9e-06)
+--- signed PNT-integral correction (numerical, NOT interval-certified) ---
+n=2: |C_cert - (arith+PNT tail)| = 8.67e-10
+n=3: |C_cert - (arith+PNT tail)| = 1.48e-08
+n=4: |C_cert - (arith+PNT tail)| = 1.81e-07

@@ -1,0 +1,2 @@
+'LCE.binom_resum' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LCE.laguerre1_div' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -1,0 +1,296 @@
+ZEOLITE-TRACK-BUNDLE v2 (scripts, unvalidated dynamics)
+
+######## zeo_real.py
+"""
+Real-structure methane site network.  INPUTS (all from files, none invented):
+  CIF: IZA-SC (via morazov/Zeolite_CIF_Parser clone), pure SiO2, DLS76-optimised idealised geometry.
+  Force field: ZeoDiff_HTP/MD_Simulation_Inputs/RASPA_Input_Examples/force_field_mixing_rules.def
+        O 53.2 K, 3.304 A ; Si 22.2 K, 2.31 A ; CH4 148.0 K, 3.73 A ; Lorentz-Berthelot ; 'shifted' ; tail corrections 'no'.
+  Cutoff: NOT stated in the repo inputs -> RASPA default assumed 12.0 A (ASSUMPTION, flagged).
+  Rigid framework, classical TST, no ZPE, single methane (infinite dilution), united-atom methane.
+"""
+import numpy as np, re, sys, itertools, scipy.sparse as sp, scipy.sparse.linalg as spl, scipy.linalg as sla
+from scipy.spatial import cKDTree
+kB=1.380649e-23; NA=6.02214076e23; hP=6.62607015e-34; R_kJ=8.314462618e-3
+LJ={'O':(53.2,3.304),'Si':(22.2,2.31)}; CH4=(148.0,3.73); RC=12.0
+
+def parse_cif(path):
+    t=open(path).read()
+    cell=[float(re.search(rf'_cell_{k}\s+([\d\.]+)',t).group(1)) for k in ['length_a','length_b','length_c','angle_alpha','angle_beta','angle_gamma']]
+    ops=re.findall(r"^'([^']+)'\s*$",t,re.M)
+    atoms=[]; lines=t.splitlines(); i=[k for k,l in enumerate(lines) if l.strip()=='_atom_site_fract_z'][0]+1
+    for l in lines[i:]:
+        p=l.split()
+        if len(p)>=5 and not l.startswith('_'): atoms.append((p[1],float(p[2]),float(p[3]),float(p[4])))
+    return cell,ops,atoms
+from fractions import Fraction
+def _comp(c,x,y,z):
+    v=0.0
+    for sign,term in re.findall(r'([+-]?)([^+-]+)',c.replace(' ','')):
+        sg=-1.0 if sign=='-' else 1.0
+        if term in ('x','y','z'): v+=sg*{'x':x,'y':y,'z':z}[term]
+        else: v+=sg*float(Fraction(term))
+    return v
+def apply_ops(ops,atoms):
+    seen={}
+    for el,x,y,z in atoms:
+        for o in ops:
+            f=[_comp(c,x,y,z)%1.0 for c in o.split(',')]
+            key=(el,)+tuple(int(round(v*1e3))%1000 for v in f)
+            seen[key]=(el,*f)
+    return list(seen.values())
+def lattice(c):
+    a,b,cc,al,be,ga=c; al,be,ga=np.radians([al,be,ga])
+    v1=np.array([a,0,0]); v2=np.array([b*np.cos(ga),b*np.sin(ga),0])
+    cx=cc*np.cos(be); cy=cc*(np.cos(al)-np.cos(be)*np.cos(ga))/np.sin(ga); cz=np.sqrt(max(cc**2-cx**2-cy**2,0))
+    return np.array([v1,v2,[cx,cy,cz]])
+def energy_grid(L,frac_atoms,h=0.30):
+    n=[int(np.ceil(np.linalg.norm(L[i])/h)) for i in range(3)]
+    shifts=np.array(list(itertools.product(range(-2,3),repeat=3)))
+    fa=np.array([[x,y,z] for _,x,y,z in frac_atoms]); el=np.array([e for e,*_ in frac_atoms])
+    P=(fa[None,:,:]+shifts[:,None,:]).reshape(-1,3); E=np.tile(el,len(shifts)); cart=P@L
+    g=np.stack(np.meshgrid(*[np.arange(k)/k for k in n],indexing='ij'),-1).reshape(-1,3); gc=g@L
+    out=np.zeros(len(gc))
+    for s_ in ('O','Si'):
+        e_ij=np.sqrt(LJ[s_][0]*CH4[0]); s_ij=0.5*(LJ[s_][1]+CH4[1]); rc=RC
+        Ush=4*e_ij*((s_ij/rc)**12-(s_ij/rc)**6)
+        tr=cKDTree(cart[E==s_])
+        for a in range(0,len(gc),30000):
+            tg=cKDTree(gc[a:a+30000]); M=tg.sparse_distance_matrix(tr,rc,output_type='coo_matrix')
+            d=np.maximum(M.data,0.5); u=4*e_ij*((s_ij/d)**12-(s_ij/d)**6)-Ush
+            out[a:a+30000]+=np.bincount(M.row,weights=u,minlength=min(30000,len(gc)-a))
+    return out.reshape(n)*R_kJ, n
+
+######## site_network.py
+GRID='h20'
+import sys,json; sys.path.insert(0,'.')
+from zeo_real import *
+base='/tmp/claude-0/-home-claude/fb124a57-0797-5630-b058-b978b6553c40/scratchpad/acq/Zeolite_CIF_Parser/CIFs/'
+M_CH4=16.04246e-3/NA   # kg
+class Host:
+    def __init__(s,name):
+        s.name=name; cell,ops,atoms=parse_cif(base+name+'.cif'); s.cell=cell; A=apply_ops(ops,atoms); s.L=lattice(cell)
+        fa=np.array([[x,y,z] for _,x,y,z in A]); el=np.array([e for e,*_ in A])
+        sh=np.array(list(itertools.product(range(-2,3),repeat=3)))
+        P=(fa[None]+sh[:,None]).reshape(-1,3)@s.L; E=np.tile(el,len(sh))
+        s.tr={k:cKDTree(P[E==k]) for k in('O','Si')}; s.pos={k:P[E==k] for k in('O','Si')}
+    def U(s,p):
+        p=np.atleast_2d(p); out=np.zeros(len(p))
+        for k in('O','Si'):
+            e=np.sqrt(LJ[k][0]*CH4[0]); sg=0.5*(LJ[k][1]+CH4[1]); Ush=4*e*((sg/RC)**12-(sg/RC)**6)
+            for i,idx in enumerate(s.tr[k].query_ball_point(p,RC)):
+                d=np.maximum(np.linalg.norm(s.pos[k][idx]-p[i],axis=1),0.5); out[i]+=(4*e*((sg/d)**12-(sg/d)**6)-Ush).sum()
+        return out*R_kJ
+    def grad_hess(s,x,h=0.02):
+        g=np.zeros(3); H=np.zeros((3,3)); I=np.eye(3)*h
+        pts=[x]+[x+I[i] for i in range(3)]+[x-I[i] for i in range(3)]+[x+I[i]+I[j] for i in range(3) for j in range(i+1,3)]
+        # simple central differences
+        e0=s.U(x)[0]
+        ep=s.U(np.array([x+I[i] for i in range(3)])); em=s.U(np.array([x-I[i] for i in range(3)]))
+        g=(ep-em)/(2*h)
+        for i in range(3): H[i,i]=(ep[i]+em[i]-2*e0)/h**2
+        for i in range(3):
+            for j in range(i+1,3):
+                a=s.U(np.array([x+I[i]+I[j],x-I[i]-I[j],x+I[i]-I[j],x-I[i]+I[j]]))
+                H[i,j]=H[j,i]=(a[0]+a[1]-a[2]-a[3])/(4*h*h)
+        return e0,g,H
+    def refine(s,x,index,maxit=60):
+        """Newton to a stationary point; index = number of negative Hessian eigenvalues required (0 min, 1 saddle)"""
+        x=x.copy()
+        for it in range(maxit):
+            e,g,H=s.grad_hess(x); w,v=np.linalg.eigh(H)
+            if index==0:
+                w2=np.abs(w); step=-(v@((v.T@g)/np.maximum(w2,1.0)))   # damped
+            else:
+                step=-(v@((v.T@g)/np.where(np.abs(w)<1.0,np.sign(w+1e-12)*1.0,w)))
+            n=np.linalg.norm(step)
+            if n>0.15: step*=0.15/n
+            x=x+step
+            if np.linalg.norm(g)<2e-3 and n<2e-3: break
+        e,g,H=s.grad_hess(x); w=np.linalg.eigvalsh(H)
+        return x,e,np.linalg.norm(g),w
+
+def watershed(E,Ecut=None):
+    """steepest-descent basins on the periodic grid; returns label (flat index of the minimum, in the unit cell)
+    and smin = integer cell offset of that minimum relative to the grid point's own cell (unwrapped tracking)."""
+    n=np.array(E.shape); N=E.size; idx=np.arange(N).reshape(E.shape)
+    grid=np.stack(np.meshgrid(*[np.arange(k) for k in E.shape],indexing='ij'),-1)
+    best=E.copy(); ptr=idx.copy(); sh=np.zeros(E.shape+(3,),int)
+    for d in itertools.product((-1,0,1),repeat=3):
+        if d==(0,0,0): continue
+        Er=np.roll(E,tuple(-x for x in d),(0,1,2)); Ir=np.roll(idx,tuple(-x for x in d),(0,1,2))
+        shd=np.floor_divide(grid+np.array(d),n)
+        m=Er<best-1e-12; best=np.where(m,Er,best); ptr=np.where(m,Ir,ptr); sh=np.where(m[...,None],shd,sh)
+    p=ptr.ravel(); S=sh.reshape(-1,3).copy()
+    for _ in range(40):
+        S=S+S[p]; p=p[p]
+    return p.reshape(E.shape),S.reshape(E.shape+(3,))
+
+def build(name,merge_kJ=1.0,Ecut=-3.0,verbose=True):
+    Eg=np.load(f'E_{name}_{GRID}.npy'); n=Eg.shape; H=Host(name); L=H.L
+    lab,smin=watershed(Eg,Ecut); mins=np.unique(lab.ravel()); mins=mins[Eg.ravel()[mins]<Ecut]
+    # edges: min over neighbour pairs across basins of max(E_p,E_q); record integer cell shift
+    ids={m:i for i,m in enumerate(mins)}; flat=lab.ravel()
+    sad={}  # (a,b,shift) -> (E,point)
+    grid=np.stack(np.meshgrid(*[np.arange(k) for k in n],indexing='ij'),-1)
+    for d in [(1,0,0),(0,1,0),(0,0,1),(1,1,0),(1,-1,0),(1,0,1),(1,0,-1),(0,1,1),(0,1,-1),(1,1,1),(1,1,-1),(1,-1,1),(-1,1,1)]:
+        la=lab; lb=np.roll(lab,tuple(-x for x in d),(0,1,2)); Ea=Eg; Eb=np.roll(Eg,tuple(-x for x in d),(0,1,2))
+        gp=grid+np.array(d); shift=np.floor_divide(gp,np.array(n))+np.roll(smin,tuple(-x for x in d),(0,1,2))-smin  # cell of b's min relative to a's min
+        ok=(la!=lb)&(np.isin(la,mins))&(np.isin(lb,mins))
+        mx=np.maximum(Ea,Eb)
+        for (i,j,k) in zip(*np.where(ok)):
+            a=ids[la[i,j,k]]; b=ids[lb[i,j,k]]; sft=tuple(shift[i,j,k]); e=mx[i,j,k]
+            key=(a,b,sft)
+            if key not in sad or e<sad[key][0]: sad[key]=(e,((np.array([i,j,k])+0.5*np.array(d))/np.array(n)))
+    # site positions (fractional, then refined)
+    sites=[]
+    for m in mins:
+        ijk=np.array(np.unravel_index(m,n)); x0=(ijk/np.array(n))@L
+        x,e,gn,w=H.refine(x0,0); sites.append((x,e,gn,w))
+    return H,Eg,mins,sad,sites
+if __name__=='__main__':
+    nm=sys.argv[1]; H,Eg,mins,sad,sites=build(nm)
+    print(nm,'basins with Emin<-3:',len(mins),'raw edges',len(sad))
+    print('site energies', sorted(round(s[1],2) for s in sites)[:12])
+
+######## network_rates.py
+import sys,json,time; sys.path.insert(0,'.')
+from site_network import *
+from collections import defaultdict,deque
+KT=lambda T: R_kJ*T
+def nu_harm(w,mass=M_CH4):   # w: Hessian eigenvalues kJ/mol/A^2 -> frequencies (Hz)
+    k=np.abs(w)*1e3/NA/1e-20   # J/m^2
+    return np.sqrt(k/mass)/(2*np.pi)
+def analyse(name,T=298.0,merge_kJ=1.0,barrier_max=45.0,verbose=True):
+    H,Eg,mins,sad,sites=build(name)
+    ns=len(mins); Es=np.array([s[1] for s in sites]); L=H.L
+    # --- merge basins whose connecting barrier from the shallower side is < merge_kJ, with cell offsets
+    adj=defaultdict(list)
+    for (a,b,s),(e,_) in sad.items():
+        if e-max(Es[a],Es[b])<merge_kJ: adj[a].append((b,np.array(s))); adj[b].append((a,-np.array(s)))
+    grp=-np.ones(ns,int); off=np.zeros((ns,3),int); ng=0; loops=0
+    for r in range(ns):
+        if grp[r]>=0: continue
+        grp[r]=ng; dq=deque([r])
+        while dq:
+            a=dq.popleft()
+            for b,s in adj[a]:
+                if grp[b]<0: grp[b]=ng; off[b]=off[a]+s; dq.append(b)
+                elif not np.array_equal(off[b],off[a]+s): loops+=1
+        ng+=1
+    # super-site position & weights
+    pos=np.zeros((ng,3)); Eg_site=np.zeros(ng); members=[[] for _ in range(ng)]
+    for a in range(ns): members[grp[a]].append(a)
+    kTv=KT(T)
+    for g in range(ng):
+        m=members[g]; w=np.exp(-(Es[m]-Es[m].min())/kTv); w/=w.sum()
+        pos[g]=sum(w[i]*(sites[a][0]+off[a]@L) for i,a in enumerate(m))
+        Eg_site[g]=Es[m].min()-kTv*np.log(np.exp(-(Es[m]-Es[m].min())/kTv).sum())
+    # --- inter-site edges: refine saddles, Vineyard prefactors
+    best={}
+    for (a,b,s),(e,pt) in sad.items():
+        ga,gb=grp[a],grp[b]; sh=tuple(np.array(s)+off[a]-off[b])
+        if ga==gb and sh==(0,0,0): continue
+        if e-Es[a]>barrier_max and e-Es[b]>barrier_max: continue
+        key=(a,b,sh)
+        if key not in best or e<best[key][0]: best[key]=(e,pt)
+    edges=[]; nfail=0
+    for (a,b,sh),(e,pt) in best.items():
+        x0=(pt)@L; xs,es,gn,w=H.refine(x0,1)
+        ok=(gn<0.05)and(np.sum(w<0)==1)and(abs(es-e)<1.0)and(np.linalg.norm(xs-x0)<0.5)
+        if not ok: nfail+=1; es=e; nu=None; nub=None   # keep grid-pass energy, fallback prefactor
+        else:
+            _,_,_,wa=sites[a]; _,_,_,wb=sites[b]; npos=np.prod(nu_harm(w[w>0])); nu=np.prod(nu_harm(wa))/npos; nub=np.prod(nu_harm(wb))/npos
+        edges.append(dict(a=a,b=b,shift=sh,Es=es,nu=nu,nub=nub,ok=ok))
+    nus=np.array([x['nu'] for x in edges if x['ok'] and x['nu'] is not None and np.isfinite(x['nu']) and x['nub'] is not None and np.isfinite(x['nub'])])
+    nu_fb=float(np.median(nus)) if len(nus) else 1e12
+    # --- lumped rate matrix between super-sites, Boltzmann-within-site weights, Bloch form
+    wg=[np.exp(-(Es[m]-Es[m].min())/kTv)/np.exp(-(Es[m]-Es[m].min())/kTv).sum() for m in members]
+    widx={a:wg[grp[a]][members[grp[a]].index(a)] for a in range(ns)}
+    k=defaultdict(float)   # (ga,gb,shift)->rate
+    for ed in edges:
+        a,b=ed['a'],ed['b']; ga,gb=grp[a],grp[b]
+        good=ed['ok'] and ed['nu'] and np.isfinite(ed['nu']) and ed['nub'] and np.isfinite(ed['nub'])
+        nu=ed['nu'] if good else nu_fb; nub=ed['nub'] if good else nu_fb
+        # shift between supersites: cell of a's super-site vs b's: shift_edge + off[b]-off[a] already included in ed['shift'], plus group-representative offset: super-site positions already unwrapped so use shifts relative to member offsets
+        kk=nu*np.exp(-(ed['Es']-Es[a])/kTv)*widx[a]
+        k[(ga,gb,tuple(np.array(ed['shift'])))]+=kk
+        k[(gb,ga,tuple(-np.array(ed['shift'])))]+=nub*np.exp(-(ed['Es']-Es[b])/kTv)*widx[b]
+    # reverse edges generated from the other direction automatically exist when (b,a,-s) was found; symmetrise via detailed balance
+    return dict(H=H,ns=ns,ng=ng,loops=loops,nfail=nfail,Es=Es,Egs=Eg_site,pos=pos,k=dict(k),edges=edges,nu_fb=nu_fb,nus=nus,members=members,grp=grp,off=off,T=T,merge=merge_kJ)
+if __name__=='__main__':
+    t=time.time(); r=analyse(sys.argv[1]); print(sys.argv[1],'basins',r['ns'],'sites',r['ng'],'loops',r['loops'],'edges',len(r['edges']),'saddle-refine fails',r['nfail'],'median nu %.2e'%r['nu_fb'],'time %.0fs'%(time.time()-t))
+    print(sorted(set(np.round(r['Egs'],2))))
+
+######## observables.py
+import sys,json,math; sys.path.insert(0,'.'); sys.path.insert(1,'../sgl')
+from network_rates import *
+import sgl_lib as S
+from zeo_generator import stationary, ou_linear_noise
+def bloch(r,theta):
+    ng=r['ng']; Q=np.zeros((ng,ng),complex); L=r['H'].L
+    for (a,b,sh),kk in r['k'].items():
+        d=r['pos'][b]+np.array(sh)@L-r['pos'][a]       # displacement ga->gb (unwrapped), sh = cell shift of target group root
+        Q[a,b]+=kk*np.exp(1j*theta@d)
+    Q-=np.diag(np.array([sum(kk for (a,b,sh),kk in r['k'].items() if a==i) for i in range(ng)]))
+    return Q
+def Dtensor(r,h=1e-4):
+    """D_ab = -1/2 d^2 lambda0/dtheta_a dtheta_b, lambda0 = top eigenvalue of the Bloch generator (A^2/s)"""
+    def l0(th): return np.max(np.linalg.eigvals(bloch(r,np.array(th))).real)
+    D=np.zeros((3,3)); e=np.eye(3)*h; L0=l0([0,0,0])
+    for i in range(3): D[i,i]=-(l0(e[i])+l0(-e[i])-2*L0)/(2*h*h)
+    for i in range(3):
+        for j in range(i+1,3):
+            D[i,j]=D[j,i]=-(l0(e[i]+e[j])+l0(-e[i]-e[j])-l0(e[i]-e[j])-l0(-e[i]+e[j]))/(4*2*h*h)
+    return D,L0
+def run(name,merge=1.0,T=298.0,Nmol=20,horizon_taus=5.0,K=10,nmc=3000):
+    r=analyse(name,T=T,merge_kJ=merge)
+    ng=r['ng']; Q0=bloch(r,np.zeros(3)).real
+    out=dict(name=name,sites=ng,basins=r['ns'],edges=len(r['edges']),refine_fail_frac=r['nfail']/max(len(r['edges']),1),nu_fb=r['nu_fb'])
+    comp=sla.null_space(Q0.T) if False else None
+    pi=stationary(Q0); out['pi_min']=float(pi.min())
+    # detailed balance diagnostic
+    K_=pi[:,None]*Q0; asym=float(np.abs(K_-K_.T).max()/max(np.abs(K_).max(),1e-300)); out['db_asym']=asym
+    w,v=np.linalg.eig(Q0); w=np.sort(w.real)[::-1]; out['gap']=float(-w[1]) if ng>1 else None; out['relax_time_s']=float(1/-w[1]) if ng>1 else None
+    out['mean_residence_s']=float(np.sum(pi/np.array([-Q0[i,i] for i in range(ng)])))
+    D,l0=Dtensor(r); Dm2s=D*1e-20; out['D_eig_m2s']=np.linalg.eigvalsh(D).tolist(); out['D_avg_m2s']=float(np.trace(D)/3*1e-20); out['lambda0_theta0']=float(l0)
+    out['site_E_kJ']=sorted(set(np.round(r['Egs'],2).tolist())); out['max_saddle_kJ']=float(max(x['Es'] for x in r['edges']) )if r['edges'] else None
+    if ng>1 and out['gap'] and asym<0.2:
+        Jr,Dr,Sig,U=ou_linear_noise(Q0,pi,Nmol); n=ng
+        # stationary process xi_t on full space; Cov(xi_s,xi_t)=e^{(t-s)Q^T}Sigma (t>=s)
+        Tmax=horizon_taus*out['relax_time_s']; Kg=K; h=Tmax/Kg
+        P=sla.expm(Q0.T*h); Sf=U@Sig@U.T*Nmol    # counts covariance (xi scaled back by sqrt(N))
+        Pp=[np.eye(n)]; 
+        for i in range(Kg): Pp.append(Pp[-1]@P)
+        G=np.zeros((Kg*n,Kg*n))
+        for i in range(Kg):
+            for j in range(Kg):
+                C=(Pp[i-j]@Sf) if i>=j else (Pp[j-i]@Sf).T
+                G[i*n:(i+1)*n,j*n:(j+1)*n]=C
+        G=(G+G.T)/2; w_=np.linalg.eigvalsh(G); out['G_min_eig']=float(w_.min())
+        V=np.eye(n); rng=np.random.default_rng(20261130)
+        Y,Rm=S.embed(G,Kg,n,V); nets,radii,dmin,seps=S.greedy_nets(Y,[1,2,4,16,64,10**9]); nsz=[len(x) for x in nets]
+        Uc=S.explicit_chaining_bound(radii,nsz); lo,kb,eb=S.sudakov_explicit_lower(seps[:255])
+        m,se,sups=S.mc_sup(Rm,V,Kg,n,nmc,rng); sig=float(np.sqrt(np.diag(Sf)).max())
+        out.update(N=Nmol,horizon_s=Tmax,sigma_max_counts=sig,Esup_mc=m,Esup_se=se,U_chain=Uc,sudakov_lower=lo,Esup_over_sigma=m/sig,
+                   b95_cert=S.threshold(Uc,sig,0.05),b95_mc=S.threshold(m,sig,0.05),exceed_at_b95_mc=float((sups>S.threshold(m,sig,0.05)).mean()))
+    return out
+if __name__=='__main__':
+    res=[]
+    for nm in sys.argv[1:]:
+        t=time.time(); o=run(nm); res.append(o); print(json.dumps({k:(round(v,6) if isinstance(v,float) else v) for k,v in o.items()}),'\n  time %.0fs'%(time.time()-t),flush=True)
+    json.dump(res,open('real_results_'+'_'.join(sys.argv[1:])+'.json','w'),indent=1)
+
+######## make_grids.py
+import sys,time,json,hashlib; sys.path.insert(0,'.')
+from zeo_real import *
+base='/tmp/claude-0/-home-claude/fb124a57-0797-5630-b058-b978b6553c40/scratchpad/acq/Zeolite_CIF_Parser/CIFs/'
+for f in sys.argv[1:]:
+    t=time.time(); cell,ops,atoms=parse_cif(base+f+'.cif'); A=apply_ops(ops,atoms); L=lattice(cell)
+    # sanity: shortest Si-O distance (periodic) should be ~1.6 A
+    fa=np.array([[x,y,z] for _,x,y,z in A]); el=np.array([e for e,*_ in A])
+    sh=np.array(list(itertools.product(range(-1,2),repeat=3))); P=(fa[None]+sh[:,None]).reshape(-1,3)@L; Ee=np.tile(el,27)
+    trO=cKDTree(P[Ee=='O']); dd,_=trO.query(fa[el=='Si']@L,k=5); 
+    Eg,n=energy_grid(L,A,h=0.20)
+    np.save(f'E_{f}_h20.npy',Eg)
+    print(f,'grid',n,'SiO dmin/dmax(4 nn) %.3f %.3f'%(dd[:,0].min(),dd[:,:4].max()),'Emin %.2f Emax %.1f kJ/mol'%(Eg.min(),Eg.max()),'time %.0fs'%(time.time()-t),flush=True)

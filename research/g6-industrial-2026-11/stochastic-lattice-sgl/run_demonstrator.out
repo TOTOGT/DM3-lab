@@ -1,0 +1,19 @@
+== topology comparison, equal total coupling budget C=1.2, delta=0.25, noise 0.3 I
+chain                              alpha=-0.238 mu=-0.231 amp=1.00 trSigT=0.715 Esup=0.714±0.003 low=0.469 g2<=3.29 U=8.20 b_cert=9.12 b_mc=1.64 freq=0.0003 disc=8.10
+ring                               alpha=-0.247 mu=-0.237 amp=1.00 trSigT=0.641 Esup=0.680±0.003 low=0.456 g2<=3.26 U=7.84 b_cert=8.69 b_mc=1.52 freq=0.0000 disc=7.09
+star                               alpha=-0.261 mu=-0.235 amp=1.00 trSigT=0.677 Esup=0.690±0.003 low=0.466 g2<=3.32 U=7.77 b_cert=8.58 b_mc=1.50 freq=0.0000 disc=8.26
+complete                           alpha=-0.247 mu=-0.234 amp=1.00 trSigT=0.626 Esup=0.669±0.003 low=0.450 g2<=3.13 U=7.76 b_cert=8.59 b_mc=1.50 freq=0.0000 disc=6.31
+== regimes
+stable (ring, delta=.25)           alpha=-0.247 mu=-0.237 amp=1.00 trSigT=0.641 Esup=0.680±0.003 low=0.456 g2<=3.26 U=7.84 b_cert=8.69 b_mc=1.52 freq=0.0000 disc=7.09
+noise-excited unstable (delta=-.2) alpha=+0.203 mu=+0.213 amp=3419.68 trSigT=11.932 Esup=1.884±0.016 low=1.084 g2<=6.53 U=20.03 b_cert=24.29 b_mc=6.14 freq=0.0000 disc=17.93
+unforced unstable (noise off node 1) alpha=+0.300 mu=+0.300 amp=162754.79 trSigT=0.893 Esup=0.818±0.003 low=0.535 g2<=3.86 U=8.85 b_cert=9.80 b_mc=1.76 freq=0.0003 disc=4.68
+marginal (pure rotation, delta=0)  alpha=+0.000 mu=+0.000 amp=1.00 trSigT=5.760 Esup=1.676±0.008 low=1.040 g2<=6.87 U=17.55 b_cert=19.63 b_mc=3.75 freq=0.0000 disc=7.19
+non-normal (directed chain)        alpha=-0.250 mu=-0.085 amp=1.00 trSigT=0.937 Esup=0.809±0.004 low=0.505 g2<=3.76 U=9.22 b_cert=10.37 b_mc=1.96 freq=0.0000 disc=8.67
+tr Sigma_t at t=2,4,8,16:
+  stable (ring, delta=.25) [0.5, 0.596, 0.641, 0.648]
+  noise-excited unstable (delta=-.2) [1.018, 2.396, 11.932, 304.936]
+  unforced unstable (noise off node 1) [0.629, 0.818, 0.893, 0.9]
+  marginal (pure rotation, delta=0) [1.44, 2.88, 5.76, 11.52]
+  non-normal (directed chain) [0.606, 0.807, 0.937, 0.96]
+nearest pair at min-variance point: d=0.1609 sd=(0.1735,0.1795) corr=0.585
+== inverse design  b=1.40 eta=0.05  cost = C_budget + 1.0*delta
