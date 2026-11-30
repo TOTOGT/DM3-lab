@@ -1,0 +1,54 @@
+name: Euler theta batch 1 (ThetaOneDim, ThetaFour, EulerP2J, EulerP2K)
+# Independent jobs (no `needs` between them). Reuses the p3 variant of the existing proof-cache lane
+# (p2 and the original workflow are untouched). Triggers: this file's own path on euler-theta-ci, and manual dispatch.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - euler-theta-ci
+    paths:
+      - .github/workflows/euler-theta.yml
+permissions:
+  contents: read
+concurrency:
+  group: euler-theta-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          case "${{ github.ref_name }}" in main|master|euler-spectral-proof) echo "protected branch refused"; exit 1;; esac
+  thetaOneDim:
+    needs: guard
+    uses: ./.github/workflows/euler-proof-cache-p3.yml
+    with:
+      artifact_name: receipt-thetaOneDim-${{ github.sha }}
+      new_modules: ThetaOneDim
+      targets: |
+        ThetaOneDim EulerTheta.g1_eq_theta2 EulerTheta.g1_S EulerTheta.g1_summable
+  thetaFour:
+    needs: guard
+    uses: ./.github/workflows/euler-proof-cache-p3.yml
+    with:
+      artifact_name: receipt-thetaFour-${{ github.sha }}
+      new_modules: ThetaOneDim ThetaFour
+      targets: |
+        ThetaFour EulerTheta.g4_S
+  eulerP2J:
+    needs: guard
+    uses: ./.github/workflows/euler-proof-cache-p3.yml
+    with:
+      artifact_name: receipt-eulerP2J-${{ github.sha }}
+      new_modules: EulerP2J
+      targets: |
+        EulerP2J EulerP2G.rhoP_mul EulerP2G.rhoP_T EulerP2G.rhoP_S EulerP2G.phase_trivial EulerP2G.zsmul_A EulerP2G.psi_delta EulerP2G.rhoP_upper EulerP2G.S2_S2' EulerP2G.T2_T2' EulerP2G.STST EulerP2G.braid_TST EulerP2G.braid_TST' EulerP2G.idx_mul EulerP2G.tbl_mul EulerP2G.rho2_mul EulerP2G.rho2_T EulerP2G.rho2_S EulerP2G.upper_cases EulerP2G.rho2_upper_fix_e0 EulerP2G.rhoPL_apply EulerP2G.rhoPL_mul EulerP2G.rhoP_one EulerP2G.rhoTot_mul EulerP2G.red2_T EulerP2G.red2_S EulerP2G.rhoPL_T EulerP2G.rhoPL_S EulerP2G.rhoTot_T EulerP2G.rhoTot_S EulerP2G.rhoP_delta0 EulerP2G.rhoTot_F0 EulerP2G.rho2_one EulerP2G.rhoTot_one EulerP2G.rhoTot_F0_line EulerP2G.rhoTot_T_F0 EulerP2G.Ttot_F0_rederived EulerP2G.Tact_deltaAt
+  eulerP2K:
+    needs: guard
+    uses: ./.github/workflows/euler-proof-cache-p3.yml
+    with:
+      artifact_name: receipt-eulerP2K-${{ github.sha }}
+      new_modules: EulerP2K
+      targets: |
+        EulerP2K EulerP2K.jp_cast EulerP2K.jp_mul_int EulerP2K.jp_inj EulerP2K.jp_add EulerP2K.iota_inj EulerP2K.iota_smul EulerP2K.iota_pmult EulerP2K.rhoP_at_pmult EulerP2K.lam_add EulerP2K.lam_smul EulerP2K.rho2_row0 EulerP2K.rhoTot_zero EulerP2K.lam_rhoTot EulerP2K.lam_Ttot

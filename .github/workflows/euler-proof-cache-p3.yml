@@ -1,0 +1,81 @@
+name: Verify Euler proof lanes (p3 - artifacts and fresh axiom-check module)
+on:
+  workflow_call:
+    inputs:
+      targets:
+        required: true
+        type: string
+      new_modules:
+        required: false
+        type: string
+        default: ""
+      artifact_name:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: euler/lean
+    steps:
+      - uses: actions/checkout@v4
+      - name: Self-test the axiom report parser
+        working-directory: euler/lean/agents
+        run: python3 -m unittest -v test_check_axioms_apos
+      - name: Install Lean
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- --default-toolchain none -y
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Prepare pinned packages
+        run: |
+          set -euo pipefail
+          lake exe cache get
+          git diff --exit-code HEAD -- lake-manifest.json lakefile.toml lean-toolchain
+      - name: Compute the dependency key
+        id: plan
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import hashlib, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "agents")
+          from build_cached import make_plan
+          rows = [s.split() for s in os.environ["TARGETS"].splitlines() if s.strip()]
+          if not rows or any(len(row) < 2 for row in rows):
+              raise SystemExit("Each target needs a module and gated declarations")
+          keys = sorted(make_plan(Path("."), row[0])["modules"][-1]["key"] for row in rows)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("key=" + hashlib.sha256("\n".join(keys).encode()).hexdigest(), file=out)
+          PYTHON
+      - uses: actions/cache@v4
+        with:
+          path: euler/lean/.ci-module-cache
+          key: euler-vf-v1-${{ runner.os }}-${{ hashFiles('euler/lean/lean-toolchain','euler/lean/lake-manifest.json','euler/lean/lakefile.toml','euler/lean/agents/build_cached.py') }}-${{ steps.plan.outputs.key }}
+          restore-keys: |
+            euler-vf-v1-${{ runner.os }}-${{ hashFiles('euler/lean/lean-toolchain','euler/lean/lake-manifest.json','euler/lean/lakefile.toml','euler/lean/agents/build_cached.py') }}-
+      - name: Verify (always writes receipts)
+        env:
+          TARGETS: ${{ inputs.targets }}
+          NEW_MODULES: ${{ inputs.new_modules }}
+          OUT_DIR: ${{ github.workspace }}/out
+        run: python3 agents/ci_verify_p3.py
+      - name: Record environment and base
+        if: always()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          { echo "commit=$GITHUB_SHA"; echo "ref=$GITHUB_REF"; echo "run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; cat lean-toolchain; lake --version; } > "$GITHUB_WORKSPACE/out/environment.txt" 2>&1 || true
+          sha256sum lake-manifest.json lakefile.toml lean-toolchain >> "$GITHUB_WORKSPACE/out/environment.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: out/
+          retention-days: 90
+          if-no-files-found: error
