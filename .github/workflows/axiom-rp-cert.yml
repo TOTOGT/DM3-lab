@@ -1,0 +1,118 @@
+name: "Axiom RP certification (isolated, Lean 4.35, single-prime adapter)"
+# Isolated from the production Euler proof (Lean 4.32).  Builds rp-cert/ against AxiomMath/RamanujanPetersson
+# at the pinned commit, compiles the single-prime weight-2 adapter, and gates declaration-specific axioms.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - axiom-rp-ci
+    paths:
+      - rp-cert/**
+      - .github/workflows/axiom-rp-cert.yml
+permissions:
+  contents: read
+concurrency:
+  group: axiom-rp-cert-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          case "${{ github.ref_name }}" in main|master|euler-spectral-proof|euler-theta-ci) echo "protected branch refused"; exit 1;; esac
+  rp:
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: swap (two RP modules were OOM-killed at 7 GB locally)
+        run: |
+          free -g; df -BG / | tail -1
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          echo "available GB: $AVAIL"
+          # swap is disk-backed; Mathlib cache + RP oleans need ~15 GB, so require 16+15 before allocating 16 GB
+          if [ "$AVAIL" -ge 31 ]; then SW=16; elif [ "$AVAIL" -ge 25 ]; then SW=10; else SW=0; fi
+          echo "swap size GB: $SW"
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile; fi
+          free -g; df -BG / | tail -1
+      - name: elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: resolve and fetch cache
+        working-directory: rp-cert
+        run: |
+          lake update
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          test "$(cat ../rp-commit.txt)" = "dd91d581966c5c49e9b1221afe2530e326718dba"
+          test "$(cat ../mathlib-commit.txt)" = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+      - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
+        working-directory: rp-cert/.lake/packages/RamanujanPetersson
+        run: |
+          if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then head hygiene-forbidden.txt; echo "forbidden construct found"; cat ../../../../hygiene-forbidden.txt | head -20; exit 1; fi
+          grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
+          wc -l ../../../../hygiene-sorry.txt
+      - name: resources before
+        run: |
+          nproc; free -g; df -h / | tail -1 | tee disk-before.txt
+      - name: build only the import closure of RPCert.SinglePrime and RPCert.Axioms
+        working-directory: rp-cert
+        env:
+          LEAN_NUM_THREADS: "2"
+        run: |
+          set -o pipefail
+          /usr/bin/time -v lake build RPCert.SinglePrime RPCert.Axioms 2>&1 | tee ../build.log
+      - name: "resources after (peak child RSS is in build.log under Maximum resident set size)"
+        if: always()
+        run: |
+          free -g; df -h / | tail -1 | tee disk-after.txt
+          du -sh rp-cert/.lake 2>/dev/null | tee lake-size.txt || true
+          grep -E "Maximum resident set size|Elapsed \(wall" build.log | tee peak-resources.txt || true
+      - name: axiom receipts
+        working-directory: rp-cert
+        run: |
+          set -o pipefail
+          lake env lean RPCert/Axioms.lean 2>&1 | tee ../axioms.out
+      - name: failure summary
+        if: failure()
+        run: |
+          { echo "### Axiom RP certification FAILED"; echo '```'; grep -nE "error|✖|exited with code|Killed" build.log | tail -30; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+      - name: axiom gate
+        run: |
+          python3 - <<'PY'
+          import re
+          allowed={"propext","Classical.choice","Quot.sound"}
+          txt=open("axioms.out").read()
+          rows=re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",txt)
+          print(len(rows),"declarations")
+          assert len(rows)==9,"expected 9 declaration receipts"
+          expected={"norm_coeff_le_of_five_le","norm_coeff_le","ramanujan_petersson","exists_restrict","even_of_ne_zero","ne_zero_of_coeff_one","RPCert.norm_coeff_le_single","singlePrimeRP_weight2","singlePrimeRP_certified"}
+          got={n.split(".")[-1] if not n.startswith("RPCert.") else n for n,_ in rows}
+          short=lambda x:x.split(".")[-1]
+          assert {short(x) for x in expected}=={short(n) for n,_ in rows},("declaration set mismatch",sorted(n for n,_ in rows))
+          assert not re.search(r"(?m)^.*error",txt),"errors in axioms.out"
+          bad=[]
+          for n,a in rows:
+              s={x.strip() for x in a.split(",") if x.strip()}
+              if not s<=allowed: bad.append((n,s-allowed))
+          assert "sorryAx" not in txt
+          assert not bad,bad
+          print("all 9 declarations use only standard axioms")
+          PY
+      - name: receipt
+        if: always()
+        run: |
+          mkdir -p receipt-rp
+          cp -f build.log axioms.out disk-before.txt disk-after.txt lake-size.txt peak-resources.txt rp-commit.txt mathlib-commit.txt hygiene-forbidden.txt hygiene-sorry.txt receipt-rp/ 2>/dev/null || true
+          cp -f rp-cert/lake-manifest.json rp-cert/lakefile.lean rp-cert/RPCert/*.lean receipt-rp/ 2>/dev/null || true
+          (cd receipt-rp && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: receipt-axiom-rp-${{ github.sha }}
+          path: receipt-rp
+          retention-days: 90
