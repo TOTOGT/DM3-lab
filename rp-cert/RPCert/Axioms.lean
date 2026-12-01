@@ -1,0 +1,12 @@
+import RPCert.SinglePrime
+import RamanujanPetersson.Gamma0.Statement
+
+#print axioms RamanujanPeterssonGeneral.norm_coeff_le_of_five_le
+#print axioms RamanujanPeterssonGeneral.norm_coeff_le
+#print axioms RamanujanPeterssonGeneral.ramanujan_petersson
+#print axioms RamanujanPeterssonGeneral.exists_restrict
+#print axioms RamanujanPeterssonGeneral.even_of_ne_zero
+#print axioms RamanujanPeterssonGeneral.ne_zero_of_coeff_one
+#print axioms RPCert.norm_coeff_le_single
+#print axioms RPCert.singlePrimeRP_weight2
+#print axioms RPCert.singlePrimeRP_certified
