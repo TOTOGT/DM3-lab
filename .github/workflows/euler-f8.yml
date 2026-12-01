@@ -1,0 +1,30 @@
+name: "Euler F8 batch (L1-L7 theta lattice, Weil transport, scalar cusp form)"
+# One job, one row: module HurwitzL7f (imports the whole F8 chain) with declaration-specific axiom gates.
+# Reuses the p3 proof-cache lane unchanged. Branch-restricted to euler-f8-ci; protected branches refused.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - euler-f8-ci
+    paths:
+      - .github/workflows/euler-f8.yml
+permissions:
+  contents: read
+concurrency:
+  group: euler-f8-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          case "${{ github.ref_name }}" in main|master|euler-spectral-proof) echo "protected branch refused"; exit 1;; esac
+  f8:
+    needs: guard
+    uses: ./.github/workflows/euler-proof-cache-p3.yml
+    with:
+      artifact_name: receipt-f8-${{ github.sha }}
+      new_modules: Cocycle HurwitzCard HurwitzCosets HurwitzDisc HurwitzDual HurwitzHolo HurwitzIso HurwitzIso2 HurwitzIso3 HurwitzL5a HurwitzL5b HurwitzL5c HurwitzL5d HurwitzL5e HurwitzL5f HurwitzL6a HurwitzL6b HurwitzL7b HurwitzL7c HurwitzL7d HurwitzL7e HurwitzL7f HurwitzPrimary HurwitzScale HurwitzShift HurwitzSplit HurwitzT HurwitzTheta HurwitzTwo HurwitzVecS HurwitzVecS2 HurwitzVecT Lattice4 Theta1 
+      targets: |
+        HurwitzL7f D2equiv D4_tsum Dequiv Dequiv_q Dfull_neg Dfull_q Dfull_zero Edisc EulerTheta.hurEquiv EulerTheta.tsum_hur Fm_coset Fm_summable Ghom_ker Ghom_surj L5.rhoHom L6.Fsc_differentiableOn L6.Fsc_transform L6.Fsc_transform_Gamma0 L6.ThA_law L6.ThT_differentiableOn L6.Thv_differentiableOn L6.lift_ex L6.lift_sq L6.lift_x L6.lift_y L7.Phi_left_inv L7.Psi_delta0 L7.hgh_gl L7.iota_mul L7.isUnit_det_gl L7.lam_rhoTot_F0 L7.rhoP_delta0_apply L7.rhoP_delta0_inv L7.rhoTot_F0_zero L7b.G_summable L7b.exists_iff_zero L7b.tendsto_ThT L7b.tendsto_Thv L7b.tendsto_thetaR L7b.thetaR_sub_ind L7f.FF_mdiff L7f.cuspForm L7f.cuspForm_coe L7f.slash_Gamma0 L7f.slash_eq L7f.slash_zero_atImInfty L7f.zero_at_all_cusps Lam_eq_smul Lam_index Lam_le_Lam1 Lam_le_Sh QH_inv QH_toQ Qd_finite Rhom_p2 Sh_index T1_S T4_S ThT_S ThT_T ThT_law Thv_neg b2_compat b2_int card_D coset_decomp dual_Lset dual_hurSet eB_neg eBn_transport eT_transport e_neg_inv exp_half_pos exp_half_sg g1_summable_norm hurSet_add hurSet_neg hur_normsq_int jcoc jcoc_ne jt_half lamEquiv lawS lawT level_dvd level_min mem_Lam1_iff normsq_mod phase_int phi2_ker phi2_surj_Sh phiSh_ker phiSh_surj primary_decomp primary_inj primary_orth psi_bij q1_values q2_compat q_embed qm_decomp qm_inv summable_four_gen thetaL_S thetaL_T thetaL_differentiableOn thetaL_eq_thetaO thetaL_neg thetaL_shift thetaO_S thetaO_differentiableOn thetaO_dual thetaO_split thetaR_eq_lam thetaR_neg thetaR_shift tsum_four tsum_four_gen vecS_neg vecS_pos vecT 
