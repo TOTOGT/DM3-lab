@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       threads:
-        description: "LEAN_NUM_THREADS (default 3)"
+        description: "LEAN_NUM_THREADS (default 2)"
         required: false
-        default: "3"
+        default: "2"
   push:
     branches:
       - axiom-rp-ci
@@ -37,10 +37,9 @@ jobs:
     outputs:
       done: ${{ steps.build.outputs.done }}
     env:
-      LEAN_NUM_THREADS: ${{ inputs.threads || '3' }}
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
       GH_TOKEN: ${{ github.token }}
       STAGE: "1"
-      PREV: ""
     steps:
       - uses: actions/checkout@v4
       - name: free disk, then swap
@@ -50,22 +49,34 @@ jobs:
           AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
           if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
           echo "available GB: $AVAIL, swap GB: $SW"
-          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile; fi
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: find and download the newest checkpoint
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679 c496df0d9beea9deaeabcea8492605f9a0a2313b; do grep -q "$p" rp-cert/lakefile.lean; done
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
         id: find
         run: |
           set -eo pipefail
           mkdir -p ckpt
-          if [ -n "$PREV" ]; then
-            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${PREV}&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
           else
-            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '[.artifacts[]|select((.name|startswith("l9-ckpt-")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty')
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
           fi
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
@@ -95,6 +106,12 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
           cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
           rm -rf ckpt/ckpt.tar.zst.part-*
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
@@ -132,13 +149,14 @@ jobs:
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
           cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
           cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
           du -sh out; ls -la out
       - uses: actions/upload-artifact@v4
         if: always() && steps.build.outcome != 'skipped'
         with:
-          name: l9-ckpt-${{ github.run_id }}-s1
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s1
           path: out
           compression-level: 0
           retention-days: 30
@@ -191,10 +209,9 @@ jobs:
     outputs:
       done: ${{ steps.build.outputs.done }}
     env:
-      LEAN_NUM_THREADS: ${{ inputs.threads || '3' }}
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
       GH_TOKEN: ${{ github.token }}
       STAGE: "2"
-      PREV: "l9-ckpt-${{ github.run_id }}-s1"
     steps:
       - uses: actions/checkout@v4
       - name: free disk, then swap
@@ -204,22 +221,34 @@ jobs:
           AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
           if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
           echo "available GB: $AVAIL, swap GB: $SW"
-          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile; fi
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: find and download the newest checkpoint
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679 c496df0d9beea9deaeabcea8492605f9a0a2313b; do grep -q "$p" rp-cert/lakefile.lean; done
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
         id: find
         run: |
           set -eo pipefail
           mkdir -p ckpt
-          if [ -n "$PREV" ]; then
-            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${PREV}&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
           else
-            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '[.artifacts[]|select((.name|startswith("l9-ckpt-")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty')
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
           fi
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
@@ -249,6 +278,12 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
           cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
           rm -rf ckpt/ckpt.tar.zst.part-*
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
@@ -286,13 +321,14 @@ jobs:
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
           cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
           cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
           du -sh out; ls -la out
       - uses: actions/upload-artifact@v4
         if: always() && steps.build.outcome != 'skipped'
         with:
-          name: l9-ckpt-${{ github.run_id }}-s2
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s2
           path: out
           compression-level: 0
           retention-days: 30
@@ -345,10 +381,9 @@ jobs:
     outputs:
       done: ${{ steps.build.outputs.done }}
     env:
-      LEAN_NUM_THREADS: ${{ inputs.threads || '3' }}
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
       GH_TOKEN: ${{ github.token }}
       STAGE: "3"
-      PREV: "l9-ckpt-${{ github.run_id }}-s2"
     steps:
       - uses: actions/checkout@v4
       - name: free disk, then swap
@@ -358,22 +393,34 @@ jobs:
           AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
           if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
           echo "available GB: $AVAIL, swap GB: $SW"
-          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile; fi
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: find and download the newest checkpoint
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679 c496df0d9beea9deaeabcea8492605f9a0a2313b; do grep -q "$p" rp-cert/lakefile.lean; done
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
         id: find
         run: |
           set -eo pipefail
           mkdir -p ckpt
-          if [ -n "$PREV" ]; then
-            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${PREV}&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
           else
-            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '[.artifacts[]|select((.name|startswith("l9-ckpt-")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty')
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
           fi
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
@@ -403,6 +450,12 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
           cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
           rm -rf ckpt/ckpt.tar.zst.part-*
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
@@ -440,13 +493,14 @@ jobs:
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
           cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
           cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
           du -sh out; ls -la out
       - uses: actions/upload-artifact@v4
         if: always() && steps.build.outcome != 'skipped'
         with:
-          name: l9-ckpt-${{ github.run_id }}-s3
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s3
           path: out
           compression-level: 0
           retention-days: 30
@@ -499,10 +553,9 @@ jobs:
     outputs:
       done: ${{ steps.build.outputs.done }}
     env:
-      LEAN_NUM_THREADS: ${{ inputs.threads || '3' }}
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
       GH_TOKEN: ${{ github.token }}
       STAGE: "4"
-      PREV: "l9-ckpt-${{ github.run_id }}-s3"
     steps:
       - uses: actions/checkout@v4
       - name: free disk, then swap
@@ -512,22 +565,34 @@ jobs:
           AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
           if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
           echo "available GB: $AVAIL, swap GB: $SW"
-          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile; fi
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: find and download the newest checkpoint
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679 c496df0d9beea9deaeabcea8492605f9a0a2313b; do grep -q "$p" rp-cert/lakefile.lean; done
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
         id: find
         run: |
           set -eo pipefail
           mkdir -p ckpt
-          if [ -n "$PREV" ]; then
-            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${PREV}&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
           else
-            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '[.artifacts[]|select((.name|startswith("l9-ckpt-")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty')
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
           fi
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
@@ -557,6 +622,12 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
           cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
           rm -rf ckpt/ckpt.tar.zst.part-*
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
@@ -594,13 +665,14 @@ jobs:
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
           cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
           cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
           du -sh out; ls -la out
       - uses: actions/upload-artifact@v4
         if: always() && steps.build.outcome != 'skipped'
         with:
-          name: l9-ckpt-${{ github.run_id }}-s4
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s4
           path: out
           compression-level: 0
           retention-days: 30
