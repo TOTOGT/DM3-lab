@@ -64,7 +64,7 @@ jobs:
           set -eo pipefail
           PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
           test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
-          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679 c496df0d9beea9deaeabcea8492605f9a0a2313b; do grep -q "$p" rp-cert/lakefile.lean; done
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
           KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
           echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
           echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
@@ -236,7 +236,7 @@ jobs:
           set -eo pipefail
           PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
           test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
-          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679 c496df0d9beea9deaeabcea8492605f9a0a2313b; do grep -q "$p" rp-cert/lakefile.lean; done
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
           KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
           echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
           echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
@@ -408,7 +408,7 @@ jobs:
           set -eo pipefail
           PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
           test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
-          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679 c496df0d9beea9deaeabcea8492605f9a0a2313b; do grep -q "$p" rp-cert/lakefile.lean; done
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
           KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
           echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
           echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
@@ -580,7 +580,7 @@ jobs:
           set -eo pipefail
           PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
           test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
-          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679 c496df0d9beea9deaeabcea8492605f9a0a2313b; do grep -q "$p" rp-cert/lakefile.lean; done
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
           KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
           echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
           echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
