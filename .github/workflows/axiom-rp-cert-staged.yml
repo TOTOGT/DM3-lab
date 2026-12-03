@@ -1,5 +1,7 @@
 name: "Axiom RP certification (STAGED, checkpointed; same pins as axiom-rp-cert.yml)"
-# Resume marker 2026-12-03: comment-only edit to start a new run that restores the newest compatible checkpoint (run 46988406426 s4 hit the 4h45m build timeout; axiom gate skipped). No pins, sources or build commands changed.
+# Recovery 2026-12-04 (v2): run 47173299831 s1 lost its runner at 3h49m and saved nothing, so stages are shortened (105 min build, 12 stages),
+# a 5-minute RAM/swap/disk monitor is added to the live job log, and a missing checkpoint now fails the stage instead of silently cold-starting.
+# No pins, RPCert sources, build target, axiom list or gate logic changed. Checkpoint key is unchanged (it does not hash this file).
 # Same build target (rp-cert: lake build RPCert.SinglePrime RPCert.Axioms) and same gate as axiom-rp-cert.yml @ e1c9527,
 # split into chained jobs that each stay under the 6 h job limit. Each stage restores the newest checkpoint artifact
 # (compiled Stacks / RamanujanPetersson / TauCeti / RPCert build dirs, zstd, split), builds with a hard timeout,
@@ -34,7 +36,7 @@ jobs:
   s1:
     needs: guard
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 240
     outputs:
       done: ${{ steps.build.outputs.done }}
     env:
@@ -79,6 +81,7 @@ jobs:
           else
             id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
           fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
@@ -123,14 +126,25 @@ jobs:
           if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
           grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
           wc -l ../../../../hygiene-sorry.txt
-      - name: build (hard timeout 4h45m; timeout means continue in the next stage)
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
         id: build
         working-directory: rp-cert
         run: |
           set +e
           nproc; free -g; df -h / | tail -1
-          timeout -k 120 17100 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
           BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
@@ -152,6 +166,7 @@ jobs:
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
           cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
           du -sh out; ls -la out
       - uses: actions/upload-artifact@v4
@@ -206,7 +221,7 @@ jobs:
     needs: s1
     if: needs.s1.outputs.done != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 240
     outputs:
       done: ${{ steps.build.outputs.done }}
     env:
@@ -251,6 +266,7 @@ jobs:
           else
             id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
           fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
@@ -295,14 +311,25 @@ jobs:
           if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
           grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
           wc -l ../../../../hygiene-sorry.txt
-      - name: build (hard timeout 4h45m; timeout means continue in the next stage)
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
         id: build
         working-directory: rp-cert
         run: |
           set +e
           nproc; free -g; df -h / | tail -1
-          timeout -k 120 17100 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
           BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
@@ -324,6 +351,7 @@ jobs:
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
           cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
           du -sh out; ls -la out
       - uses: actions/upload-artifact@v4
@@ -378,7 +406,7 @@ jobs:
     needs: s2
     if: needs.s2.outputs.done != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 240
     outputs:
       done: ${{ steps.build.outputs.done }}
     env:
@@ -423,6 +451,7 @@ jobs:
           else
             id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
           fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
@@ -467,14 +496,25 @@ jobs:
           if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
           grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
           wc -l ../../../../hygiene-sorry.txt
-      - name: build (hard timeout 4h45m; timeout means continue in the next stage)
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
         id: build
         working-directory: rp-cert
         run: |
           set +e
           nproc; free -g; df -h / | tail -1
-          timeout -k 120 17100 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
           BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
@@ -496,6 +536,7 @@ jobs:
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
           cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
           du -sh out; ls -la out
       - uses: actions/upload-artifact@v4
@@ -550,7 +591,7 @@ jobs:
     needs: s3
     if: needs.s3.outputs.done != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 240
     outputs:
       done: ${{ steps.build.outputs.done }}
     env:
@@ -595,6 +636,7 @@ jobs:
           else
             id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
           fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
@@ -639,14 +681,25 @@ jobs:
           if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
           grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
           wc -l ../../../../hygiene-sorry.txt
-      - name: build (hard timeout 4h45m; timeout means continue in the next stage)
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
         id: build
         working-directory: rp-cert
         run: |
           set +e
           nproc; free -g; df -h / | tail -1
-          timeout -k 120 17100 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
           BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
@@ -668,12 +721,1493 @@ jobs:
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
           cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
           du -sh out; ls -la out
       - uses: actions/upload-artifact@v4
         if: always() && steps.build.outcome != 'skipped'
         with:
           name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s4
+          path: out
+          compression-level: 0
+          retention-days: 30
+      - name: axiom receipts
+        if: steps.build.outputs.done == 'true'
+        working-directory: rp-cert
+        run: |
+          set -o pipefail
+          lake env lean RPCert/Axioms.lean 2>&1 | tee ../axioms.out
+      - name: axiom gate
+        if: steps.build.outputs.done == 'true'
+        run: |
+          python3 - <<'PY'
+          import re
+          allowed={"propext","Classical.choice","Quot.sound"}
+          txt=open("axioms.out").read()
+          rows=re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",txt)
+          print(len(rows),"declarations")
+          assert len(rows)==9,"expected 9 declaration receipts"
+          expected={"norm_coeff_le_of_five_le","norm_coeff_le","ramanujan_petersson","exists_restrict","even_of_ne_zero","ne_zero_of_coeff_one","RPCert.norm_coeff_le_single","singlePrimeRP_weight2","singlePrimeRP_certified"}
+          short=lambda x:x.split(".")[-1]
+          assert {short(x) for x in expected}=={short(n) for n,_ in rows},("declaration set mismatch",sorted(n for n,_ in rows))
+          assert not re.search(r"(?m)^.*error",txt),"errors in axioms.out"
+          bad=[]
+          for n,a in rows:
+              s={x.strip() for x in a.split(",") if x.strip()}
+              if not s<=allowed: bad.append((n,s-allowed))
+          assert "sorryAx" not in txt
+          assert not bad,bad
+          print("all 9 declarations use only standard axioms")
+          PY
+      - name: receipt
+        if: steps.build.outputs.done == 'true'
+        run: |
+          mkdir -p receipt-rp
+          cp -f build-s*.log axioms.out PROGRESS.txt rp-commit.txt mathlib-commit.txt stacks-commit.txt hygiene-forbidden.txt hygiene-sorry.txt receipt-rp/ 2>/dev/null || true
+          cp -f rp-cert/lake-manifest.json rp-cert/lakefile.lean rp-cert/RPCert/*.lean receipt-rp/ 2>/dev/null || true
+          (cd receipt-rp && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: receipt-axiom-rp-staged-${{ github.sha }}
+          path: receipt-rp
+          retention-days: 90
+  s5:
+    needs: s4
+    if: needs.s4.outputs.done != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
+      GH_TOKEN: ${{ github.token }}
+      STAGE: "5"
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk, then swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          free -g; df -BG / | tail -1
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          echo "available GB: $AVAIL, swap GB: $SW"
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
+          free -g
+      - name: elan and zstd
+        run: |
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
+        id: find
+        run: |
+          set -eo pipefail
+          mkdir -p ckpt
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          else
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
+          fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
+          if [ -n "$id" ]; then
+            echo "restoring checkpoint artifact $id"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no checkpoint found: starting from the Mathlib cache only"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: resolve (pinned manifest) and fetch Mathlib cache
+        working-directory: rp-cert
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          if [ -f ../ckpt/lake-manifest.json ]; then cp ../ckpt/lake-manifest.json lake-manifest.json; echo "using manifest from checkpoint"; else lake update; fi
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
+          test "$(cat ../rp-commit.txt)" = "dd91d581966c5c49e9b1221afe2530e326718dba"
+          test "$(cat ../mathlib-commit.txt)" = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+          test "$(cat ../stacks-commit.txt)" = "c496df0d9beea9deaeabcea8492605f9a0a2313b"
+      - name: restore compiled checkpoint
+        if: steps.find.outputs.found == 'true'
+        run: |
+          set -eo pipefail
+          ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
+          rm -rf ckpt/ckpt.tar.zst.part-*
+          du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
+          df -h / | tail -1
+      - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
+        working-directory: rp-cert/.lake/packages/RamanujanPetersson
+        run: |
+          if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
+          grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
+          wc -l ../../../../hygiene-sorry.txt
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
+        id: build
+        working-directory: rp-cert
+        run: |
+          set +e
+          nproc; free -g; df -h / | tail -1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
+          echo "lake build rc=$rc"
+          tail -5 ../build-s${STAGE}.log
+          BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
+          echo "stage ${STAGE}: rc=$rc, built-lines=$BUILT, $(date -u +%FT%TZ)" >> ../PROGRESS.txt
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 0 ]; then echo "done=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 124 ] || [ "$rc" = 137 -a -f ../STOPPED_BY_TIMEOUT ]; then echo "timeout: checkpoint and continue"; exit 0; fi
+          grep -nE "error|✖|Killed|out of memory" ../build-s${STAGE}.log | head -30
+          exit $rc
+      - name: save checkpoint
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          set -eo pipefail
+          mkdir -p out
+          paths=""
+          for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
+          tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
+          cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
+          cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
+          du -sh out; ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome != 'skipped'
+        with:
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s5
+          path: out
+          compression-level: 0
+          retention-days: 30
+      - name: axiom receipts
+        if: steps.build.outputs.done == 'true'
+        working-directory: rp-cert
+        run: |
+          set -o pipefail
+          lake env lean RPCert/Axioms.lean 2>&1 | tee ../axioms.out
+      - name: axiom gate
+        if: steps.build.outputs.done == 'true'
+        run: |
+          python3 - <<'PY'
+          import re
+          allowed={"propext","Classical.choice","Quot.sound"}
+          txt=open("axioms.out").read()
+          rows=re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",txt)
+          print(len(rows),"declarations")
+          assert len(rows)==9,"expected 9 declaration receipts"
+          expected={"norm_coeff_le_of_five_le","norm_coeff_le","ramanujan_petersson","exists_restrict","even_of_ne_zero","ne_zero_of_coeff_one","RPCert.norm_coeff_le_single","singlePrimeRP_weight2","singlePrimeRP_certified"}
+          short=lambda x:x.split(".")[-1]
+          assert {short(x) for x in expected}=={short(n) for n,_ in rows},("declaration set mismatch",sorted(n for n,_ in rows))
+          assert not re.search(r"(?m)^.*error",txt),"errors in axioms.out"
+          bad=[]
+          for n,a in rows:
+              s={x.strip() for x in a.split(",") if x.strip()}
+              if not s<=allowed: bad.append((n,s-allowed))
+          assert "sorryAx" not in txt
+          assert not bad,bad
+          print("all 9 declarations use only standard axioms")
+          PY
+      - name: receipt
+        if: steps.build.outputs.done == 'true'
+        run: |
+          mkdir -p receipt-rp
+          cp -f build-s*.log axioms.out PROGRESS.txt rp-commit.txt mathlib-commit.txt stacks-commit.txt hygiene-forbidden.txt hygiene-sorry.txt receipt-rp/ 2>/dev/null || true
+          cp -f rp-cert/lake-manifest.json rp-cert/lakefile.lean rp-cert/RPCert/*.lean receipt-rp/ 2>/dev/null || true
+          (cd receipt-rp && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: receipt-axiom-rp-staged-${{ github.sha }}
+          path: receipt-rp
+          retention-days: 90
+  s6:
+    needs: s5
+    if: needs.s5.outputs.done != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
+      GH_TOKEN: ${{ github.token }}
+      STAGE: "6"
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk, then swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          free -g; df -BG / | tail -1
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          echo "available GB: $AVAIL, swap GB: $SW"
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
+          free -g
+      - name: elan and zstd
+        run: |
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
+        id: find
+        run: |
+          set -eo pipefail
+          mkdir -p ckpt
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          else
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
+          fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
+          if [ -n "$id" ]; then
+            echo "restoring checkpoint artifact $id"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no checkpoint found: starting from the Mathlib cache only"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: resolve (pinned manifest) and fetch Mathlib cache
+        working-directory: rp-cert
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          if [ -f ../ckpt/lake-manifest.json ]; then cp ../ckpt/lake-manifest.json lake-manifest.json; echo "using manifest from checkpoint"; else lake update; fi
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
+          test "$(cat ../rp-commit.txt)" = "dd91d581966c5c49e9b1221afe2530e326718dba"
+          test "$(cat ../mathlib-commit.txt)" = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+          test "$(cat ../stacks-commit.txt)" = "c496df0d9beea9deaeabcea8492605f9a0a2313b"
+      - name: restore compiled checkpoint
+        if: steps.find.outputs.found == 'true'
+        run: |
+          set -eo pipefail
+          ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
+          rm -rf ckpt/ckpt.tar.zst.part-*
+          du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
+          df -h / | tail -1
+      - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
+        working-directory: rp-cert/.lake/packages/RamanujanPetersson
+        run: |
+          if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
+          grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
+          wc -l ../../../../hygiene-sorry.txt
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
+        id: build
+        working-directory: rp-cert
+        run: |
+          set +e
+          nproc; free -g; df -h / | tail -1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
+          echo "lake build rc=$rc"
+          tail -5 ../build-s${STAGE}.log
+          BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
+          echo "stage ${STAGE}: rc=$rc, built-lines=$BUILT, $(date -u +%FT%TZ)" >> ../PROGRESS.txt
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 0 ]; then echo "done=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 124 ] || [ "$rc" = 137 -a -f ../STOPPED_BY_TIMEOUT ]; then echo "timeout: checkpoint and continue"; exit 0; fi
+          grep -nE "error|✖|Killed|out of memory" ../build-s${STAGE}.log | head -30
+          exit $rc
+      - name: save checkpoint
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          set -eo pipefail
+          mkdir -p out
+          paths=""
+          for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
+          tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
+          cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
+          cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
+          du -sh out; ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome != 'skipped'
+        with:
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s6
+          path: out
+          compression-level: 0
+          retention-days: 30
+      - name: axiom receipts
+        if: steps.build.outputs.done == 'true'
+        working-directory: rp-cert
+        run: |
+          set -o pipefail
+          lake env lean RPCert/Axioms.lean 2>&1 | tee ../axioms.out
+      - name: axiom gate
+        if: steps.build.outputs.done == 'true'
+        run: |
+          python3 - <<'PY'
+          import re
+          allowed={"propext","Classical.choice","Quot.sound"}
+          txt=open("axioms.out").read()
+          rows=re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",txt)
+          print(len(rows),"declarations")
+          assert len(rows)==9,"expected 9 declaration receipts"
+          expected={"norm_coeff_le_of_five_le","norm_coeff_le","ramanujan_petersson","exists_restrict","even_of_ne_zero","ne_zero_of_coeff_one","RPCert.norm_coeff_le_single","singlePrimeRP_weight2","singlePrimeRP_certified"}
+          short=lambda x:x.split(".")[-1]
+          assert {short(x) for x in expected}=={short(n) for n,_ in rows},("declaration set mismatch",sorted(n for n,_ in rows))
+          assert not re.search(r"(?m)^.*error",txt),"errors in axioms.out"
+          bad=[]
+          for n,a in rows:
+              s={x.strip() for x in a.split(",") if x.strip()}
+              if not s<=allowed: bad.append((n,s-allowed))
+          assert "sorryAx" not in txt
+          assert not bad,bad
+          print("all 9 declarations use only standard axioms")
+          PY
+      - name: receipt
+        if: steps.build.outputs.done == 'true'
+        run: |
+          mkdir -p receipt-rp
+          cp -f build-s*.log axioms.out PROGRESS.txt rp-commit.txt mathlib-commit.txt stacks-commit.txt hygiene-forbidden.txt hygiene-sorry.txt receipt-rp/ 2>/dev/null || true
+          cp -f rp-cert/lake-manifest.json rp-cert/lakefile.lean rp-cert/RPCert/*.lean receipt-rp/ 2>/dev/null || true
+          (cd receipt-rp && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: receipt-axiom-rp-staged-${{ github.sha }}
+          path: receipt-rp
+          retention-days: 90
+  s7:
+    needs: s6
+    if: needs.s6.outputs.done != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
+      GH_TOKEN: ${{ github.token }}
+      STAGE: "7"
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk, then swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          free -g; df -BG / | tail -1
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          echo "available GB: $AVAIL, swap GB: $SW"
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
+          free -g
+      - name: elan and zstd
+        run: |
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
+        id: find
+        run: |
+          set -eo pipefail
+          mkdir -p ckpt
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          else
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
+          fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
+          if [ -n "$id" ]; then
+            echo "restoring checkpoint artifact $id"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no checkpoint found: starting from the Mathlib cache only"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: resolve (pinned manifest) and fetch Mathlib cache
+        working-directory: rp-cert
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          if [ -f ../ckpt/lake-manifest.json ]; then cp ../ckpt/lake-manifest.json lake-manifest.json; echo "using manifest from checkpoint"; else lake update; fi
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
+          test "$(cat ../rp-commit.txt)" = "dd91d581966c5c49e9b1221afe2530e326718dba"
+          test "$(cat ../mathlib-commit.txt)" = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+          test "$(cat ../stacks-commit.txt)" = "c496df0d9beea9deaeabcea8492605f9a0a2313b"
+      - name: restore compiled checkpoint
+        if: steps.find.outputs.found == 'true'
+        run: |
+          set -eo pipefail
+          ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
+          rm -rf ckpt/ckpt.tar.zst.part-*
+          du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
+          df -h / | tail -1
+      - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
+        working-directory: rp-cert/.lake/packages/RamanujanPetersson
+        run: |
+          if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
+          grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
+          wc -l ../../../../hygiene-sorry.txt
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
+        id: build
+        working-directory: rp-cert
+        run: |
+          set +e
+          nproc; free -g; df -h / | tail -1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
+          echo "lake build rc=$rc"
+          tail -5 ../build-s${STAGE}.log
+          BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
+          echo "stage ${STAGE}: rc=$rc, built-lines=$BUILT, $(date -u +%FT%TZ)" >> ../PROGRESS.txt
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 0 ]; then echo "done=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 124 ] || [ "$rc" = 137 -a -f ../STOPPED_BY_TIMEOUT ]; then echo "timeout: checkpoint and continue"; exit 0; fi
+          grep -nE "error|✖|Killed|out of memory" ../build-s${STAGE}.log | head -30
+          exit $rc
+      - name: save checkpoint
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          set -eo pipefail
+          mkdir -p out
+          paths=""
+          for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
+          tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
+          cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
+          cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
+          du -sh out; ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome != 'skipped'
+        with:
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s7
+          path: out
+          compression-level: 0
+          retention-days: 30
+      - name: axiom receipts
+        if: steps.build.outputs.done == 'true'
+        working-directory: rp-cert
+        run: |
+          set -o pipefail
+          lake env lean RPCert/Axioms.lean 2>&1 | tee ../axioms.out
+      - name: axiom gate
+        if: steps.build.outputs.done == 'true'
+        run: |
+          python3 - <<'PY'
+          import re
+          allowed={"propext","Classical.choice","Quot.sound"}
+          txt=open("axioms.out").read()
+          rows=re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",txt)
+          print(len(rows),"declarations")
+          assert len(rows)==9,"expected 9 declaration receipts"
+          expected={"norm_coeff_le_of_five_le","norm_coeff_le","ramanujan_petersson","exists_restrict","even_of_ne_zero","ne_zero_of_coeff_one","RPCert.norm_coeff_le_single","singlePrimeRP_weight2","singlePrimeRP_certified"}
+          short=lambda x:x.split(".")[-1]
+          assert {short(x) for x in expected}=={short(n) for n,_ in rows},("declaration set mismatch",sorted(n for n,_ in rows))
+          assert not re.search(r"(?m)^.*error",txt),"errors in axioms.out"
+          bad=[]
+          for n,a in rows:
+              s={x.strip() for x in a.split(",") if x.strip()}
+              if not s<=allowed: bad.append((n,s-allowed))
+          assert "sorryAx" not in txt
+          assert not bad,bad
+          print("all 9 declarations use only standard axioms")
+          PY
+      - name: receipt
+        if: steps.build.outputs.done == 'true'
+        run: |
+          mkdir -p receipt-rp
+          cp -f build-s*.log axioms.out PROGRESS.txt rp-commit.txt mathlib-commit.txt stacks-commit.txt hygiene-forbidden.txt hygiene-sorry.txt receipt-rp/ 2>/dev/null || true
+          cp -f rp-cert/lake-manifest.json rp-cert/lakefile.lean rp-cert/RPCert/*.lean receipt-rp/ 2>/dev/null || true
+          (cd receipt-rp && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: receipt-axiom-rp-staged-${{ github.sha }}
+          path: receipt-rp
+          retention-days: 90
+  s8:
+    needs: s7
+    if: needs.s7.outputs.done != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
+      GH_TOKEN: ${{ github.token }}
+      STAGE: "8"
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk, then swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          free -g; df -BG / | tail -1
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          echo "available GB: $AVAIL, swap GB: $SW"
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
+          free -g
+      - name: elan and zstd
+        run: |
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
+        id: find
+        run: |
+          set -eo pipefail
+          mkdir -p ckpt
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          else
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
+          fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
+          if [ -n "$id" ]; then
+            echo "restoring checkpoint artifact $id"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no checkpoint found: starting from the Mathlib cache only"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: resolve (pinned manifest) and fetch Mathlib cache
+        working-directory: rp-cert
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          if [ -f ../ckpt/lake-manifest.json ]; then cp ../ckpt/lake-manifest.json lake-manifest.json; echo "using manifest from checkpoint"; else lake update; fi
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
+          test "$(cat ../rp-commit.txt)" = "dd91d581966c5c49e9b1221afe2530e326718dba"
+          test "$(cat ../mathlib-commit.txt)" = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+          test "$(cat ../stacks-commit.txt)" = "c496df0d9beea9deaeabcea8492605f9a0a2313b"
+      - name: restore compiled checkpoint
+        if: steps.find.outputs.found == 'true'
+        run: |
+          set -eo pipefail
+          ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
+          rm -rf ckpt/ckpt.tar.zst.part-*
+          du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
+          df -h / | tail -1
+      - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
+        working-directory: rp-cert/.lake/packages/RamanujanPetersson
+        run: |
+          if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
+          grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
+          wc -l ../../../../hygiene-sorry.txt
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
+        id: build
+        working-directory: rp-cert
+        run: |
+          set +e
+          nproc; free -g; df -h / | tail -1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
+          echo "lake build rc=$rc"
+          tail -5 ../build-s${STAGE}.log
+          BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
+          echo "stage ${STAGE}: rc=$rc, built-lines=$BUILT, $(date -u +%FT%TZ)" >> ../PROGRESS.txt
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 0 ]; then echo "done=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 124 ] || [ "$rc" = 137 -a -f ../STOPPED_BY_TIMEOUT ]; then echo "timeout: checkpoint and continue"; exit 0; fi
+          grep -nE "error|✖|Killed|out of memory" ../build-s${STAGE}.log | head -30
+          exit $rc
+      - name: save checkpoint
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          set -eo pipefail
+          mkdir -p out
+          paths=""
+          for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
+          tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
+          cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
+          cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
+          du -sh out; ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome != 'skipped'
+        with:
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s8
+          path: out
+          compression-level: 0
+          retention-days: 30
+      - name: axiom receipts
+        if: steps.build.outputs.done == 'true'
+        working-directory: rp-cert
+        run: |
+          set -o pipefail
+          lake env lean RPCert/Axioms.lean 2>&1 | tee ../axioms.out
+      - name: axiom gate
+        if: steps.build.outputs.done == 'true'
+        run: |
+          python3 - <<'PY'
+          import re
+          allowed={"propext","Classical.choice","Quot.sound"}
+          txt=open("axioms.out").read()
+          rows=re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",txt)
+          print(len(rows),"declarations")
+          assert len(rows)==9,"expected 9 declaration receipts"
+          expected={"norm_coeff_le_of_five_le","norm_coeff_le","ramanujan_petersson","exists_restrict","even_of_ne_zero","ne_zero_of_coeff_one","RPCert.norm_coeff_le_single","singlePrimeRP_weight2","singlePrimeRP_certified"}
+          short=lambda x:x.split(".")[-1]
+          assert {short(x) for x in expected}=={short(n) for n,_ in rows},("declaration set mismatch",sorted(n for n,_ in rows))
+          assert not re.search(r"(?m)^.*error",txt),"errors in axioms.out"
+          bad=[]
+          for n,a in rows:
+              s={x.strip() for x in a.split(",") if x.strip()}
+              if not s<=allowed: bad.append((n,s-allowed))
+          assert "sorryAx" not in txt
+          assert not bad,bad
+          print("all 9 declarations use only standard axioms")
+          PY
+      - name: receipt
+        if: steps.build.outputs.done == 'true'
+        run: |
+          mkdir -p receipt-rp
+          cp -f build-s*.log axioms.out PROGRESS.txt rp-commit.txt mathlib-commit.txt stacks-commit.txt hygiene-forbidden.txt hygiene-sorry.txt receipt-rp/ 2>/dev/null || true
+          cp -f rp-cert/lake-manifest.json rp-cert/lakefile.lean rp-cert/RPCert/*.lean receipt-rp/ 2>/dev/null || true
+          (cd receipt-rp && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: receipt-axiom-rp-staged-${{ github.sha }}
+          path: receipt-rp
+          retention-days: 90
+  s9:
+    needs: s8
+    if: needs.s8.outputs.done != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
+      GH_TOKEN: ${{ github.token }}
+      STAGE: "9"
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk, then swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          free -g; df -BG / | tail -1
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          echo "available GB: $AVAIL, swap GB: $SW"
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
+          free -g
+      - name: elan and zstd
+        run: |
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
+        id: find
+        run: |
+          set -eo pipefail
+          mkdir -p ckpt
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          else
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
+          fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
+          if [ -n "$id" ]; then
+            echo "restoring checkpoint artifact $id"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no checkpoint found: starting from the Mathlib cache only"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: resolve (pinned manifest) and fetch Mathlib cache
+        working-directory: rp-cert
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          if [ -f ../ckpt/lake-manifest.json ]; then cp ../ckpt/lake-manifest.json lake-manifest.json; echo "using manifest from checkpoint"; else lake update; fi
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
+          test "$(cat ../rp-commit.txt)" = "dd91d581966c5c49e9b1221afe2530e326718dba"
+          test "$(cat ../mathlib-commit.txt)" = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+          test "$(cat ../stacks-commit.txt)" = "c496df0d9beea9deaeabcea8492605f9a0a2313b"
+      - name: restore compiled checkpoint
+        if: steps.find.outputs.found == 'true'
+        run: |
+          set -eo pipefail
+          ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
+          rm -rf ckpt/ckpt.tar.zst.part-*
+          du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
+          df -h / | tail -1
+      - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
+        working-directory: rp-cert/.lake/packages/RamanujanPetersson
+        run: |
+          if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
+          grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
+          wc -l ../../../../hygiene-sorry.txt
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
+        id: build
+        working-directory: rp-cert
+        run: |
+          set +e
+          nproc; free -g; df -h / | tail -1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
+          echo "lake build rc=$rc"
+          tail -5 ../build-s${STAGE}.log
+          BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
+          echo "stage ${STAGE}: rc=$rc, built-lines=$BUILT, $(date -u +%FT%TZ)" >> ../PROGRESS.txt
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 0 ]; then echo "done=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 124 ] || [ "$rc" = 137 -a -f ../STOPPED_BY_TIMEOUT ]; then echo "timeout: checkpoint and continue"; exit 0; fi
+          grep -nE "error|✖|Killed|out of memory" ../build-s${STAGE}.log | head -30
+          exit $rc
+      - name: save checkpoint
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          set -eo pipefail
+          mkdir -p out
+          paths=""
+          for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
+          tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
+          cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
+          cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
+          du -sh out; ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome != 'skipped'
+        with:
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s9
+          path: out
+          compression-level: 0
+          retention-days: 30
+      - name: axiom receipts
+        if: steps.build.outputs.done == 'true'
+        working-directory: rp-cert
+        run: |
+          set -o pipefail
+          lake env lean RPCert/Axioms.lean 2>&1 | tee ../axioms.out
+      - name: axiom gate
+        if: steps.build.outputs.done == 'true'
+        run: |
+          python3 - <<'PY'
+          import re
+          allowed={"propext","Classical.choice","Quot.sound"}
+          txt=open("axioms.out").read()
+          rows=re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",txt)
+          print(len(rows),"declarations")
+          assert len(rows)==9,"expected 9 declaration receipts"
+          expected={"norm_coeff_le_of_five_le","norm_coeff_le","ramanujan_petersson","exists_restrict","even_of_ne_zero","ne_zero_of_coeff_one","RPCert.norm_coeff_le_single","singlePrimeRP_weight2","singlePrimeRP_certified"}
+          short=lambda x:x.split(".")[-1]
+          assert {short(x) for x in expected}=={short(n) for n,_ in rows},("declaration set mismatch",sorted(n for n,_ in rows))
+          assert not re.search(r"(?m)^.*error",txt),"errors in axioms.out"
+          bad=[]
+          for n,a in rows:
+              s={x.strip() for x in a.split(",") if x.strip()}
+              if not s<=allowed: bad.append((n,s-allowed))
+          assert "sorryAx" not in txt
+          assert not bad,bad
+          print("all 9 declarations use only standard axioms")
+          PY
+      - name: receipt
+        if: steps.build.outputs.done == 'true'
+        run: |
+          mkdir -p receipt-rp
+          cp -f build-s*.log axioms.out PROGRESS.txt rp-commit.txt mathlib-commit.txt stacks-commit.txt hygiene-forbidden.txt hygiene-sorry.txt receipt-rp/ 2>/dev/null || true
+          cp -f rp-cert/lake-manifest.json rp-cert/lakefile.lean rp-cert/RPCert/*.lean receipt-rp/ 2>/dev/null || true
+          (cd receipt-rp && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: receipt-axiom-rp-staged-${{ github.sha }}
+          path: receipt-rp
+          retention-days: 90
+  s10:
+    needs: s9
+    if: needs.s9.outputs.done != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
+      GH_TOKEN: ${{ github.token }}
+      STAGE: "10"
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk, then swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          free -g; df -BG / | tail -1
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          echo "available GB: $AVAIL, swap GB: $SW"
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
+          free -g
+      - name: elan and zstd
+        run: |
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
+        id: find
+        run: |
+          set -eo pipefail
+          mkdir -p ckpt
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          else
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
+          fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
+          if [ -n "$id" ]; then
+            echo "restoring checkpoint artifact $id"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no checkpoint found: starting from the Mathlib cache only"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: resolve (pinned manifest) and fetch Mathlib cache
+        working-directory: rp-cert
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          if [ -f ../ckpt/lake-manifest.json ]; then cp ../ckpt/lake-manifest.json lake-manifest.json; echo "using manifest from checkpoint"; else lake update; fi
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
+          test "$(cat ../rp-commit.txt)" = "dd91d581966c5c49e9b1221afe2530e326718dba"
+          test "$(cat ../mathlib-commit.txt)" = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+          test "$(cat ../stacks-commit.txt)" = "c496df0d9beea9deaeabcea8492605f9a0a2313b"
+      - name: restore compiled checkpoint
+        if: steps.find.outputs.found == 'true'
+        run: |
+          set -eo pipefail
+          ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
+          rm -rf ckpt/ckpt.tar.zst.part-*
+          du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
+          df -h / | tail -1
+      - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
+        working-directory: rp-cert/.lake/packages/RamanujanPetersson
+        run: |
+          if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
+          grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
+          wc -l ../../../../hygiene-sorry.txt
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
+        id: build
+        working-directory: rp-cert
+        run: |
+          set +e
+          nproc; free -g; df -h / | tail -1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
+          echo "lake build rc=$rc"
+          tail -5 ../build-s${STAGE}.log
+          BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
+          echo "stage ${STAGE}: rc=$rc, built-lines=$BUILT, $(date -u +%FT%TZ)" >> ../PROGRESS.txt
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 0 ]; then echo "done=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 124 ] || [ "$rc" = 137 -a -f ../STOPPED_BY_TIMEOUT ]; then echo "timeout: checkpoint and continue"; exit 0; fi
+          grep -nE "error|✖|Killed|out of memory" ../build-s${STAGE}.log | head -30
+          exit $rc
+      - name: save checkpoint
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          set -eo pipefail
+          mkdir -p out
+          paths=""
+          for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
+          tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
+          cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
+          cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
+          du -sh out; ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome != 'skipped'
+        with:
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s10
+          path: out
+          compression-level: 0
+          retention-days: 30
+      - name: axiom receipts
+        if: steps.build.outputs.done == 'true'
+        working-directory: rp-cert
+        run: |
+          set -o pipefail
+          lake env lean RPCert/Axioms.lean 2>&1 | tee ../axioms.out
+      - name: axiom gate
+        if: steps.build.outputs.done == 'true'
+        run: |
+          python3 - <<'PY'
+          import re
+          allowed={"propext","Classical.choice","Quot.sound"}
+          txt=open("axioms.out").read()
+          rows=re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",txt)
+          print(len(rows),"declarations")
+          assert len(rows)==9,"expected 9 declaration receipts"
+          expected={"norm_coeff_le_of_five_le","norm_coeff_le","ramanujan_petersson","exists_restrict","even_of_ne_zero","ne_zero_of_coeff_one","RPCert.norm_coeff_le_single","singlePrimeRP_weight2","singlePrimeRP_certified"}
+          short=lambda x:x.split(".")[-1]
+          assert {short(x) for x in expected}=={short(n) for n,_ in rows},("declaration set mismatch",sorted(n for n,_ in rows))
+          assert not re.search(r"(?m)^.*error",txt),"errors in axioms.out"
+          bad=[]
+          for n,a in rows:
+              s={x.strip() for x in a.split(",") if x.strip()}
+              if not s<=allowed: bad.append((n,s-allowed))
+          assert "sorryAx" not in txt
+          assert not bad,bad
+          print("all 9 declarations use only standard axioms")
+          PY
+      - name: receipt
+        if: steps.build.outputs.done == 'true'
+        run: |
+          mkdir -p receipt-rp
+          cp -f build-s*.log axioms.out PROGRESS.txt rp-commit.txt mathlib-commit.txt stacks-commit.txt hygiene-forbidden.txt hygiene-sorry.txt receipt-rp/ 2>/dev/null || true
+          cp -f rp-cert/lake-manifest.json rp-cert/lakefile.lean rp-cert/RPCert/*.lean receipt-rp/ 2>/dev/null || true
+          (cd receipt-rp && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: receipt-axiom-rp-staged-${{ github.sha }}
+          path: receipt-rp
+          retention-days: 90
+  s11:
+    needs: s10
+    if: needs.s10.outputs.done != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
+      GH_TOKEN: ${{ github.token }}
+      STAGE: "11"
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk, then swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          free -g; df -BG / | tail -1
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          echo "available GB: $AVAIL, swap GB: $SW"
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
+          free -g
+      - name: elan and zstd
+        run: |
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
+        id: find
+        run: |
+          set -eo pipefail
+          mkdir -p ckpt
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          else
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
+          fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
+          if [ -n "$id" ]; then
+            echo "restoring checkpoint artifact $id"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no checkpoint found: starting from the Mathlib cache only"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: resolve (pinned manifest) and fetch Mathlib cache
+        working-directory: rp-cert
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          if [ -f ../ckpt/lake-manifest.json ]; then cp ../ckpt/lake-manifest.json lake-manifest.json; echo "using manifest from checkpoint"; else lake update; fi
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
+          test "$(cat ../rp-commit.txt)" = "dd91d581966c5c49e9b1221afe2530e326718dba"
+          test "$(cat ../mathlib-commit.txt)" = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+          test "$(cat ../stacks-commit.txt)" = "c496df0d9beea9deaeabcea8492605f9a0a2313b"
+      - name: restore compiled checkpoint
+        if: steps.find.outputs.found == 'true'
+        run: |
+          set -eo pipefail
+          ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
+          rm -rf ckpt/ckpt.tar.zst.part-*
+          du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
+          df -h / | tail -1
+      - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
+        working-directory: rp-cert/.lake/packages/RamanujanPetersson
+        run: |
+          if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
+          grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
+          wc -l ../../../../hygiene-sorry.txt
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
+        id: build
+        working-directory: rp-cert
+        run: |
+          set +e
+          nproc; free -g; df -h / | tail -1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
+          echo "lake build rc=$rc"
+          tail -5 ../build-s${STAGE}.log
+          BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
+          echo "stage ${STAGE}: rc=$rc, built-lines=$BUILT, $(date -u +%FT%TZ)" >> ../PROGRESS.txt
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 0 ]; then echo "done=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 124 ] || [ "$rc" = 137 -a -f ../STOPPED_BY_TIMEOUT ]; then echo "timeout: checkpoint and continue"; exit 0; fi
+          grep -nE "error|✖|Killed|out of memory" ../build-s${STAGE}.log | head -30
+          exit $rc
+      - name: save checkpoint
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          set -eo pipefail
+          mkdir -p out
+          paths=""
+          for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
+          tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
+          cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
+          cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
+          du -sh out; ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome != 'skipped'
+        with:
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s11
+          path: out
+          compression-level: 0
+          retention-days: 30
+      - name: axiom receipts
+        if: steps.build.outputs.done == 'true'
+        working-directory: rp-cert
+        run: |
+          set -o pipefail
+          lake env lean RPCert/Axioms.lean 2>&1 | tee ../axioms.out
+      - name: axiom gate
+        if: steps.build.outputs.done == 'true'
+        run: |
+          python3 - <<'PY'
+          import re
+          allowed={"propext","Classical.choice","Quot.sound"}
+          txt=open("axioms.out").read()
+          rows=re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",txt)
+          print(len(rows),"declarations")
+          assert len(rows)==9,"expected 9 declaration receipts"
+          expected={"norm_coeff_le_of_five_le","norm_coeff_le","ramanujan_petersson","exists_restrict","even_of_ne_zero","ne_zero_of_coeff_one","RPCert.norm_coeff_le_single","singlePrimeRP_weight2","singlePrimeRP_certified"}
+          short=lambda x:x.split(".")[-1]
+          assert {short(x) for x in expected}=={short(n) for n,_ in rows},("declaration set mismatch",sorted(n for n,_ in rows))
+          assert not re.search(r"(?m)^.*error",txt),"errors in axioms.out"
+          bad=[]
+          for n,a in rows:
+              s={x.strip() for x in a.split(",") if x.strip()}
+              if not s<=allowed: bad.append((n,s-allowed))
+          assert "sorryAx" not in txt
+          assert not bad,bad
+          print("all 9 declarations use only standard axioms")
+          PY
+      - name: receipt
+        if: steps.build.outputs.done == 'true'
+        run: |
+          mkdir -p receipt-rp
+          cp -f build-s*.log axioms.out PROGRESS.txt rp-commit.txt mathlib-commit.txt stacks-commit.txt hygiene-forbidden.txt hygiene-sorry.txt receipt-rp/ 2>/dev/null || true
+          cp -f rp-cert/lake-manifest.json rp-cert/lakefile.lean rp-cert/RPCert/*.lean receipt-rp/ 2>/dev/null || true
+          (cd receipt-rp && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: receipt-axiom-rp-staged-${{ github.sha }}
+          path: receipt-rp
+          retention-days: 90
+  s12:
+    needs: s11
+    if: needs.s11.outputs.done != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
+      GH_TOKEN: ${{ github.token }}
+      STAGE: "12"
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk, then swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          free -g; df -BG / | tail -1
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          echo "available GB: $AVAIL, swap GB: $SW"
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
+          free -g
+      - name: elan and zstd
+        run: |
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: find and download the newest compatible checkpoint
+        id: find
+        run: |
+          set -eo pipefail
+          mkdir -p ckpt
+          if [ "$STAGE" -gt 1 ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-s$((STAGE-1))&per_page=5" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          else
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
+          fi
+          if [ -z "$id" ]; then echo "no compatible checkpoint found for key ${L9_KEY} (stage ${STAGE}): refusing to cold-start, failing before any compile time is spent"; exit 1; fi
+          if [ -n "$id" ]; then
+            echo "restoring checkpoint artifact $id"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no checkpoint found: starting from the Mathlib cache only"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: resolve (pinned manifest) and fetch Mathlib cache
+        working-directory: rp-cert
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          if [ -f ../ckpt/lake-manifest.json ]; then cp ../ckpt/lake-manifest.json lake-manifest.json; echo "using manifest from checkpoint"; else lake update; fi
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
+          test "$(cat ../rp-commit.txt)" = "dd91d581966c5c49e9b1221afe2530e326718dba"
+          test "$(cat ../mathlib-commit.txt)" = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+          test "$(cat ../stacks-commit.txt)" = "c496df0d9beea9deaeabcea8492605f9a0a2313b"
+      - name: restore compiled checkpoint
+        if: steps.find.outputs.found == 'true'
+        run: |
+          set -eo pipefail
+          ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
+          echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
+          rm -rf ckpt/ckpt.tar.zst.part-*
+          du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
+          df -h / | tail -1
+      - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
+        working-directory: rp-cert/.lake/packages/RamanujanPetersson
+        run: |
+          if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
+          grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
+          wc -l ../../../../hygiene-sorry.txt
+      - name: build (hard timeout 105 min; timeout means checkpoint and continue in the next stage; resource monitor every 5 min)
+        id: build
+        working-directory: rp-cert
+        run: |
+          set +e
+          nproc; free -g; df -h / | tail -1
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
+          rc=$?
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
+          echo "lake build rc=$rc"
+          tail -5 ../build-s${STAGE}.log
+          BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
+          echo "stage ${STAGE}: rc=$rc, built-lines=$BUILT, $(date -u +%FT%TZ)" >> ../PROGRESS.txt
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 0 ]; then echo "done=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 124 ] || [ "$rc" = 137 -a -f ../STOPPED_BY_TIMEOUT ]; then echo "timeout: checkpoint and continue"; exit 0; fi
+          grep -nE "error|✖|Killed|out of memory" ../build-s${STAGE}.log | head -30
+          exit $rc
+      - name: save checkpoint
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          set -eo pipefail
+          mkdir -p out
+          paths=""
+          for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
+          tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
+          cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
+          cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || true
+          du -sh out; ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome != 'skipped'
+        with:
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-s12
           path: out
           compression-level: 0
           retention-days: 30
