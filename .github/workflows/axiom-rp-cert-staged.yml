@@ -1,4 +1,5 @@
 name: "Axiom RP certification (STAGED, checkpointed; same pins as axiom-rp-cert.yml)"
+# Resume marker 2026-12-03: comment-only edit to start a new run that restores the newest compatible checkpoint (run 46988406426 s4 hit the 4h45m build timeout; axiom gate skipped). No pins, sources or build commands changed.
 # Same build target (rp-cert: lake build RPCert.SinglePrime RPCert.Axioms) and same gate as axiom-rp-cert.yml @ e1c9527,
 # split into chained jobs that each stay under the 6 h job limit. Each stage restores the newest checkpoint artifact
 # (compiled Stacks / RamanujanPetersson / TauCeti / RPCert build dirs, zstd, split), builds with a hard timeout,
