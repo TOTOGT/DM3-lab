@@ -57,6 +57,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -85,7 +88,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -110,16 +115,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -144,6 +153,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -159,10 +170,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -242,6 +291,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -270,7 +322,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -295,16 +349,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -329,6 +387,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -344,10 +404,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -427,6 +525,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -455,7 +556,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -480,16 +583,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -514,6 +621,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -529,10 +638,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -612,6 +759,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -640,7 +790,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -665,16 +817,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -699,6 +855,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -714,10 +872,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -797,6 +993,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -825,7 +1024,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -850,16 +1051,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -884,6 +1089,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -899,10 +1106,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -982,6 +1227,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -1010,7 +1258,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -1035,16 +1285,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -1069,6 +1323,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -1084,10 +1340,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -1167,6 +1461,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -1195,7 +1492,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -1220,16 +1519,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -1254,6 +1557,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -1269,10 +1574,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -1352,6 +1695,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -1380,7 +1726,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -1405,16 +1753,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -1439,6 +1791,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -1454,10 +1808,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -1537,6 +1929,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -1565,7 +1960,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -1590,16 +1987,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -1624,6 +2025,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -1639,10 +2042,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -1722,6 +2163,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -1750,7 +2194,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -1775,16 +2221,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -1809,6 +2259,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -1824,10 +2276,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -1907,6 +2397,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -1935,7 +2428,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -1960,16 +2455,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -1994,6 +2493,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -2009,10 +2510,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
@@ -2092,6 +2631,9 @@ jobs:
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
           free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
       - name: elan and zstd
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
@@ -2120,7 +2662,9 @@ jobs:
           if [ -n "$id" ]; then
             echo "restoring checkpoint artifact $id"
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+            stat -c %s ckpt.zip | tee ckpt-zip-bytes.txt   # size of the restored checkpoint; used to size the free-space check before the next archive
             unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+            echo "== after download+unzip (downloaded zip deleted)"; df -h / | tail -1
             ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
@@ -2145,16 +2689,20 @@ jobs:
         run: |
           set -eo pipefail
           ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1 || { echo "no tar parts in checkpoint (manifest only)"; exit 0; }
+          echo "== before restore"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
           test -f ckpt/COMPAT.txt || { echo "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
           grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { echo "key mismatch: refusing to restore"; cat ckpt/COMPAT.txt; exit 1; }
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { echo "pin mismatch: refusing to restore"; exit 1; }
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { echo "manifest hash mismatch: refusing to restore"; exit 1; }
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { echo "source revision mismatch for $pk: refusing to restore"; exit 1; }; done
           echo "compatibility verified (key, pins, manifest hash, source revisions) before restore"
-          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C .
-          rm -rf ckpt/ckpt.tar.zst.part-*
+          # each archive part is deleted as soon as it has been read, so the downloaded archive never coexists in full with the extracted tree
+          # (the artifact itself stays on GitHub; a failed extraction fails the job and can be retried from the artifact)
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          if ls ckpt/ckpt.tar.zst.part-* >/dev/null 2>&1; then echo "archive parts unexpectedly remain after extraction"; exit 1; fi
+          echo "== after extraction (archive parts deleted)"
           du -sh rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
-          df -h / | tail -1
+          df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
       - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
         working-directory: rp-cert/.lake/packages/RamanujanPetersson
         run: |
@@ -2179,6 +2727,8 @@ jobs:
           timeout -k 120 6300 lake build RPCert.SinglePrime RPCert.Axioms > ../build-s${STAGE}.log 2>&1
           rc=$?
           pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
           sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
           echo "lake build rc=$rc"
           tail -5 ../build-s${STAGE}.log
@@ -2194,10 +2744,48 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: |
           set -eo pipefail
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # 1. nothing may be compiling before swap is touched (a timeout can leave lean children behind)
+          busy() { pgrep -u "$(id -u)" -x lean >/dev/null || pgrep -u "$(id -u)" -x lake >/dev/null; }
+          if busy; then
+            echo "compiler processes still running; stopping them"
+            pkill -TERM -u "$(id -u)" -x lean || true; pkill -TERM -u "$(id -u)" -x lake || true
+            sleep 15
+            if busy; then pkill -KILL -u "$(id -u)" -x lean || true; pkill -KILL -u "$(id -u)" -x lake || true; sleep 5; fi
+          fi
+          STOPPED=1; if busy; then STOPPED=0; fi
+          # 2. free space needed for the new archive: size of the restored checkpoint (+1/6) plus 1 GiB; 8 GB if that size is unknown
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "ERROR: still not enough free space; refusing to start an archive that would fill the disk"; exit 1
+          fi
           mkdir -p out
           paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
           tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-
+          m "after checkpoint creation"
           cp rp-cert/lake-manifest.json out/
           { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; } > out/COMPAT.txt
           cp PROGRESS.txt out/ 2>/dev/null || true
