@@ -452,3 +452,93 @@ Integration: DeuringIntegration.lean imports (30 lines incl. Mathlib) the Worker
 Deferred: an adapter lemma showing that a unital F_p-algebra homomorphism M_2(F_p) to M_2(F_p) is bijective (simplicity via matrix units, plus finite dimension). It is needed only when Worker B supplies the exact sigma-bar signature; a hand proof sketch exists, not tested in Lean.
 
 Dependency statement for Worker B: supply, for the same p, h2, xs, ys, hxy as DeuringHurwitzRho, (1) dim over F_p of E[p] equals 2, (2) a unital F_p-algebra homomorphism sigma-bar from O_H/pO_H to End_Fp(E[p]) (or an integral ring homomorphism sigma killing p times O_H), stating which, (3) a basis identifying the target with M_2(F_p), (4) compatibility with the geometric automorphism action (GamE). Do not assume a point-group endomorphism is an algebraic endomorphism. Worker A then supplies the adapter, the conjugator via exists_conj_two, and the uniform spectral transport.
+
+## Layer EDd (branch euler-spectral-proof): the trivial Hecke bound and its equality case
+
+Added 2026-11-29. Actions run 46274987738 (Euler spectral bounds EDd1 EDd2 EDd3), commit 69c0ad9, 1m 45s, success. Every declaration below was gated by `agents/check_axioms.py`: axioms exactly [propext, Classical.choice, Quot.sound], error null. Earlier run 46269312792 (commit 77571ee) gated the EDd1 and EDd2 declarations.
+
+| File | Statement | Declaration | Status |
+|---|---|---|---|
+| EDd1 | for an odd prime l, ncard (Hn l) = 24 (l+1) | `EDd1.hn_prime_card` | CI green, UNCONDITIONAL (specialises `Section79b.h_eq`) |
+| EDd1 | \|Tn f y\| <= sg n * B whenever \|f z\| <= B | `EDd1.Tn_norm_le` | CI green, UNCONDITIONAL |
+| EDd1 | Tl n f = mu f, f != 0, Adm p n imply \|mu\| <= sg n on the real EY | `EDd1.Tl_eig_norm_le` | CI green, UNCONDITIONAL |
+| EDd1 | l prime, Adm, real mu: \|mu\| <= l + 1 | `EDd1.trivial_bound` | CI green, UNCONDITIONAL. Weaker than RPEigenAt (2 sqrt l); the orthogonality hypotheses are not used. |
+| EDd2 | variance lemma: terms of norm <= M with sum N a and \|a\| = M are all equal to a | `EDd2.eq_case_aux` | CI green, UNCONDITIONAL |
+| EDd2 | equality case: with a global maximum vertex [g] and \|mu\| = sg n, every neighbour carries (mu / sg n) * f [g] | `EDd2.eq_case_local` | CI green, UNCONDITIONAL |
+| EDd2 | neighbours of a maximal vertex are maximal | `EDd2.eq_case_neighbor_max` | CI green, UNCONDITIONAL |
+| EDd3 | equality case with only local maximality | `EDd3.eq_case_nb` | CI green, UNCONDITIONAL |
+| EDd3 | modulus and phase propagate along one Hecke edge; two edges multiply by 1 for real mu; constancy along two-step chains | `EDd3.step_prop`, `EDd3.step2_prop`, `EDd3.reach_prop` | CI green, UNCONDITIONAL |
+| EDd3 | IF EvenConn n THEN every real eigenfunction orthogonal to oneY and chiE has \|mu\| < sg n | `EDd3.strict_bound_of_evenConn` | CI green, CONDITIONAL on the explicit hypothesis `hE : EvenConn n` |
+
+What is NOT established: `EvenConn n` (strong approximation for the norm-one group at n, reduced mod p, together with non-bipartiteness of the chi = +1 case) is not proved or assumed as an axiom anywhere. A numerical check in 8 small cases (p in {7, 11, 19}, l in {3, 7, 11, 19}, both signs of (l/p)) found the two-step graph to have exactly two components, each inside one chi-class; that is evidence, not proof. Nothing here proves `RPEigenAt` (needs \|mu\| <= 2 sqrt l, which needs Eichler-Shimura-Weil or an equivalent). `RPEigenAt`, `RPEigen` and `FullLevelBound` remain OPEN; Euler 1747 remains CONDITIONAL.
+
+Correction: an earlier specialist document (classical proof v4, before this layer) said that |Hn l| = 24(l+1) is not a Lean theorem. That was wrong: `Section79b.h_eq` (ledger row HJac, runs 41 and 42) already proves ncard (Hn m) = 24 * sg m for odd m.
+
+### EDd4 and the Route B finding (added after the EDd1-EDd3 entry)
+
+EDd4 (`euler/lean/EulerLean/ED/EDd4.lean`) is cloud-compiled with axioms [propext, Classical.choice, Quot.sound] and has NOT been through an Actions run: `EDd4.step_chi` (an edge multiplies chiY by the Legendre symbol (n/p)), `EDd4.step2_chi` (two edges preserve chiY), `EDd4.reach_chi` (reachable implies equal chiY), `EDd4.evenConn_iff` (EvenConn n holds iff Step2-reachability coincides with equality of chiY). All UNCONDITIONAL. EvenConn itself remains unproved.
+
+Exact statements of all EDd1-EDd4 declarations: `EDd_STATEMENTS.md`. Classical Route B (Codogni-Lido, arXiv:2308.13913, Theorem 1.6 and Remark 1.16, via the characteristic-2 Deuring correspondence): `EULER-RPEIGENAT-ROUTE-B-ADDENDUM-v5.md`. That route is an external citation, not a Lean proof; RPEigenAt remains OPEN.
+
+### Route B classical derivation (v6, 2026-11-29)
+`EULER-RPEIGENAT-ROUTE-B-CLASSICAL-PROOF-v6.md`: derivation of the strict bound |mu| < 2*sqrt(l) for f orthogonal to oneY, chiE from Codogni-Lido Theorem 1.6 (arXiv:2308.13913 v5, J. Number Theory 286 (2026) 131-184) at (p,l,N,H) = (2,l,p,scalars). Classical status: modulo Theorem 1.6 (proof not read; rests on Deligne) and unread classical Deuring/Weil-pairing inputs (obligations table R1-R7). Lean status: NOT closed; nothing axiomatised. Also records: Gam is contained in S*S (so the even-word group and <Gam, S*S> coincide), EvenConn iff <S*S> = PSL2(F_p), numeric check W = PSL2 in 28 cases.
+
+### EDd5 and Route B v7 (2026-11-29, cloud-compiled; CI pending)
+EDd5 (`euler/lean/EulerLean/ED/EDd5.lean`, 10 gated declarations + 9 helpers, axioms [propext, Classical.choice, Quot.sound] for all): `rightAct`, `rhoT_unit_mul_star`, `Gam_subset_SS`, `Gam_le_Wsub`, `Wsub_le_ker`, `evenConn_iff_gen`, `evenConn_iff_eq_ker` (EvenConn <-> <S*S> = ker chiP, unconditional equivalence; EvenConn itself still open in Lean), `Tl_oneY_eq`, `Tl_chiE_eq`, `Tl_matrix`. Reused CI-verified: EdgeCount.{leftAct, cosMap bijection, card_cos_eq, Tn_matrix, Tmat_symm}, Tl_symm, EDc6.orth_iff_fibre_sums.
+Route B v7 (`EULER-RPEIGENAT-ROUTE-B-CLASSICAL-PROOF-v7.md`): exponent resolved from the v5 HTML LaTeX (base 4*sqrt(l), exponent -2(d-k)k'+1); RPEigenAt derived directly from Codogni-Lido Theorem 2.3.8 = 4.18 via Remark 2.3.6 (kernel = zero sums on Weil fibres = orthogonal to {1,chi}); Tl = Tmat symmetric so eigenfunctions are eigenvectors of their A. Classical status: modulo Theorem 2.3.8 and classical Deuring/Weil-pairing facts whose primary sources are NOT yet read (R3, R4). Lean status: not closed; nothing axiomatised.
+
+### CI run 46298200492 (commit 62b8df8, workflow "Euler spectral bounds EDd1 EDd2 EDd3 (Lean)") — recorded 2026-11-29
+Overall workflow: FAILED (job spectrald / verify, 1m 55s; third of three authorised CI attempts; a fourth was then authorised by the owner solely to correct the verification configuration).
+- EDd1 (4 declarations), EDd2 (3), EDd3 (5): PASSED, axioms exactly [propext, Classical.choice, Quot.sound].
+- EDd4: `step_chi`, `step2_chi`, `reach_chi`, `evenConn_iff`: PASSED, standard axioms. `EDd4.chi_sq_one`: FAILED the gate with "missing exact declaration report" — cause: the target list named it but `EDd4.lean` had no `#print axioms EDd4.chi_sq_one`. Configuration error, not a proof error.
+- EDd5: NOT REACHED (the job stops at the first failing module). EDd5 is NOT CI-verified. Its target line also named ten helper declarations without print lines; that was repaired before any rerun.
+Repair (local, before the fourth run): added `#print axioms` for `EDd4.chi_sq_one` and for the ten EDd5 helpers (`Hn_nonempty`, `S_inv`, `S_mul_Gam`, `eps_sq`, `chiP_S`, `step_vtx`, `step_symm`, `step2_symm`, `step2_vtx`, `reach_symm`). Cloud recompile of both files; the gate-parser logic (same regexes as `agents/check_axioms.py`) run on the real compiler output for all 25 targets: every report present exactly once, axioms within the allowlist (`EDd5.reach_symm` reports "does not depend on any axioms", accepted by the parser), no sorry in logs, no duplicate targets, no namespace mismatch, no untargeted reports. Preflight is a local check, not CI.
+
+### CI run 46299959650 (commit 91d2901) — EDd1 to EDd5 — recorded 2026-11-29
+Workflow "Euler spectral bounds EDd1 EDd2 EDd3 (Lean)" on branch euler-spectral-proof, push trigger: SUCCESS (about 2 min), https://github.com/TOTOGT/DM3-lab/actions/runs/46299959650. This was the fourth CI attempt (the owner authorised it to correct the verification configuration after run 46298200492 failed).
+The run summary lists 37 gated declarations, all `ok: true`, `error: null`, no `ok: false` entry: EDd1 (4), EDd2 (3), EDd3 (5), EDd4 (5, now including `chi_sq_one`), EDd5 (20). Axioms: exactly [propext, Classical.choice, Quot.sound] for every declaration except `EDd5.reach_symm`, which reports "does not depend on any axioms". No sorry in any log.
+EDd4 and EDd5 are now CI-verified. Unconditional: all of EDd4 and EDd5. EDd3.strict_bound_of_evenConn remains CONDITIONAL on EvenConn (hypothesis). `EDd5.evenConn_iff_gen`/`evenConn_iff_eq_ker` prove only that EvenConn is equivalent to generation of ker chiP by products of two norm-l multipliers; EvenConn itself is NOT proved in Lean. RPEigenAt, RPEigen, FullLevelBound remain OPEN in Lean. CI attempts on this branch: 4 used; no further run authorised.
+
+## R3/R4 classical bridge (v7 section 7) - no Lean change, no CI
+Derived classically (not Lean): faithfulness, maximality (End = Hurwitz image), degree = norm, O/pO = M2(F_p) via quotient factorization, det = deg mod p via Weil pairing, shell count 24(l+1) via cyclic kernels. Sources actually read: Goren-Love arXiv:2410.06123 sec. 3.2.7 only. Silverman/Waterhouse/Deuring/Pizer not read. Open: construction of the ring map iota (or Hurwitz class number one), CL vertex identification, CL Thm 2.3.8 as published. RPEigenAt OPEN; Euler 1747 CONDITIONAL.
+
+## Route B v7 section 8 (classical, no Lean change, no CI)
+Ring iso Hurwitz -> End(E) obtained by class number one (already LEAN-KERNEL: hurwitz_euclid_right, Stage73d right ideals principal) plus Deuring maximality of End(E) and connecting ideals (EXT, not read). Vertex bijection Psi and exact intertwining PA = TP derived by hand (edges counted per cyclic kernel, 24 generators; consistent with CL m_ij/2). Open: CL definitions/PDF pages, primary sources for EXT inputs. RPEigenAt OPEN; Euler 1747 CONDITIONAL.
+
+## Route B v7 section 9 (classical, no Lean change, no CI)
+CL arXiv:2308.13913v5 HTML re-read (Defs 1.1, 1.3, 1.5, Rem 1.2, 1.7, Thm 1.6). Theorem 1.6 alone yields RPEigenAt (strict, with the explicit exponent) via the Psi-bijection, Weil fibres = chi level sets (det = norm mod p derived from the algebra iso, no Weil degree law), exceptional eigenvectors in span{1,chi}. Thm 2.3.8 no longer needed. Open: EXT algebra/elliptic inputs not read in primary sources; PDF/JNT pagination; exact Lean interface audit. RPEigenAt OPEN in Lean; Euler 1747 CONDITIONAL.
+
+## EDd6 and Route B v8 (2026-11-29)
+EDd6.lean (imports EDc4, EDb9k): RPEigenAll (eigenvalue bound for ALL odd primes l with Adm p l), hprime_of_rpeigenAll : RPEigenAll -> EDb8.HPrime, euler_1747_of_rpeigenAll via EDb9k.euler_1747_of_hprime_k. Compiled in the cloud (EDc0, EDcDefs, EDc4 rebuilt, EDb9k olean reused): axioms [propext, Classical.choice, Quot.sound] for both theorems, no sorry, no error. NOT CI-verified: no push possible from this session (no credentials); workflow .github/workflows/euler-spectral-d6.yml added. RETRACTION (same day): the sentence 'there is NO Lean theorem from RPEigen to Euler1747' written in the first draft of this entry was wrong; it held only for branch euler-spectral-proof. Branch rpeigen-h31-x1-isolated has RPEigenH31.H31gt3_of_rpeigen and RPEigenEuler.euler_1747_of_rpeigen, workflow run #1 on aef6969 completed successfully (GitHub Actions page read 2026-11-29); the chain RPEigen => H31gt3 => Euler is CI-verified there, not yet on this branch or main. EDd6 is an alternative route via HPrime (all odd l). Classical proof of record: EULER-RPEIGENAT-ROUTE-B-CLASSICAL-PROOF-v8.md. RPEigenAll, RPEigenAt, RPEigen, HPrime OPEN in Lean; Euler 1747 CONDITIONAL.
+
+### EDd6 CI verification (RPEigenAll -> HPrime -> Euler)
+- Commit 5de3036, workflow "Euler spectral composition EDd6 (Lean)" run 46304593941 (#1): success, 43m 51s.
+- Axiom gate ok=true; EDd6.hprime_of_rpeigenAll and EDd6.euler_1747_of_rpeigenAll each report only propext, Classical.choice, Quot.sound.
+- Status unchanged: RPEigenAll/RPEigenAt/HPrime remain OPEN in Lean; Euler 1747 is CONDITIONAL on RPEigenAll.
+
+### L9 computational certification (rp-cert, single-prime Ramanujan-Petersson, weight 2), 2026-12-05
+Status: **COMPUTATIONAL CERTIFICATION PASS** (kernel build and axiom gate). This is a compilation result; it is kept separate from the statement audit below.
+
+- Repo TOTOGT/DM3-lab, branch `l9-cert-btrfs`, commit f432f33.
+- Run 47476476241: https://github.com/TOTOGT/DM3-lab/actions/runs/47476476241 - success, 1h 06m 54s; Lean build exit 0 (wall 2200 s); standard GitHub runner, compressed btrfs volume (zstd:1), compression ratio 8.63x (91.9 GB logical on 10.6 GB physical).
+- Axiom gate: exactly 9 declarations, each depends only on [propext, Classical.choice, Quot.sound]. Receipt step and receipt upload succeeded.
+- Checkpoint integrity: 351,152 files, sha256 compared against the live tree, 0 differences.
+- Artifacts (all under the run above): successor checkpoint `l9-ckpt-a2d4cdfb9e6b-47476476241-b1`, ID 15916696948 (7.06 GB); receipt `receipt-axiom-rp-btrfs-f432f339b0d6bb101a52a271c4ff73de03476f0a`, ID 15917205402; reports `l9-btrfs-reports-47476476241`, ID 15917325008.
+- Historical checkpoints 15868700081 and 15817860966 and the staged workflow `axiom-rp-cert-staged.yml` (e206572) are unchanged. Earlier failed and diagnostic runs (including 47454672702, see the diagnostic report) remain on record; they were infrastructure failures (disk and process lifecycle), not Lean verdicts.
+
+Statement audit of the nine gated declarations (HAND reading against source: AxiomMath/RamanujanPetersson at dd91d581 and rp-cert at f432f33; not independently reviewed):
+| Declaration | What it says | Verdict |
+|---|---|---|
+| `ramanujan_petersson`, `norm_coeff_le` | weight k >= 2, f in S_k(Gamma0(N)), a_1 = 1, T_p-eigenform at every prime p not dividing N => ‖a_p‖ <= 2 p^((k-1)/2); `coeff` is `(qExpansion 1 f).coeff` | matches name; hypotheses non-vacuous |
+| `norm_coeff_le_of_five_le` | same bound for one prime p, with 5 or 7 dividing N, k even | matches name (helper) |
+| `exists_restrict` | f of level N, N divides M => a form of level M with identical coefficients | matches name |
+| `even_of_ne_zero` | f != 0 on Gamma0(N) => k even (uses -1 in Gamma0) | matches name |
+| `ne_zero_of_coeff_one` | a_1 = 1 => f != 0 | matches name |
+| `RPCert.norm_coeff_le_single` | the bound with eigen-behaviour at ONE prime p not dividing N (level raised to N*l, l in {5,7}, l != p) | matches name; derived from the library theorem |
+| `RPCert.singlePrimeRP_weight2` | weight 2, one prime l not dividing N, a_1 = 1, eigen at l => ‖a_l‖ <= 2 sqrt(l) | matches name |
+| `RPCert.singlePrimeRP_certified` | `SinglePrimeRP` (the L8g statement, qExpansion on the mapGL image of Gamma0(N)) | matches its docstring; proved by `singlePrimeRP_weight2` |
+
+What this does and does not establish:
+- It certifies that the pinned Lean sources compile and that these nine declarations use only the standard axioms. Every theorem is an application of the Axiom library's Deligne-bound formalization at the pinned commit; L9 is NOT a new proof of Ramanujan-Petersson, and the library proof was not re-audited here beyond these statements.
+- The `RPEigen`/`RPEigenAll`/`FullLevelBound` obligations that Euler 1747 depends on are not discharged by this entry; Euler 1747 stays conditional on them as recorded above. How `SinglePrimeRP` connects to those hypotheses has not been shown here.
+- Not shown: that the hypotheses are inhabited in Lean (no witness form is constructed).
