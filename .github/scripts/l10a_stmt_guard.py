@@ -2,7 +2,7 @@
 """L10a statement-preservation guard.
 
 Fails unless, relative to the Milestone 2 base commit, the ONLY change under euler/lean/EulerLean and euler/lean/agents is the
-exact set of single-line proof-term edits listed in ALLOWED, none of which lies inside a declaration header (the text from a
+exact set of EIGHT single-line proof-term edits listed in ALLOWED (R2: five; R3: three Finset.prod_le_prod -> Finset.prod_le_prod₀), none of which lies inside a declaration header (the text from a
 declaration keyword up to its first ':='). Any other edit, any statement change, any extra file fails closed.
 """
 import re, subprocess, sys, hashlib
@@ -19,8 +19,16 @@ ALLOWED = {
         3702: ("  exact Set.ncard_image_of_injOn (F_injOn n)", "  exact Set.InjOn.ncard_image (F_injOn n)"),
         3859: ("    rw [Set.ncard_image_of_injOn hinj, hU, Set.ncard_coe_finset, card_Dset 1 one_ne_zero]",
                "    rw [Set.InjOn.ncard_image hinj, hU, Set.ncard_coe_finset, card_Dset 1 one_ne_zero]"),
+        # R3: Mathlib 56a00585 renamed the ordered-semiring lemma (h0 : 0 <= f i) (h1 : f i <= g i) to Finset.prod_le_prod₀
+        990: ("        apply Finset.prod_le_prod", "        apply Finset.prod_le_prod₀"),
+        2087: ("    Finset.prod_le_prod (fun q _ => Nat.zero_le _) hterm", "    Finset.prod_le_prod₀ (fun q _ => Nat.zero_le _) hterm"),
+    },
+    "euler/lean/EulerLean/ED/EDc0.lean": {
+        280: ("  exact Finset.prod_le_prod (fun q _ => by positivity) (fun q _ => w_ge_succ hX _)",
+              "  exact Finset.prod_le_prod₀ (fun q _ => by positivity) (fun q _ => w_ge_succ hX _)"),
     },
 }
+assert sum(len(v) for v in ALLOWED.values()) == 8, "the allowed set must contain exactly eight proof-term edits"
 DECL = re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable|partial|unsafe)\s+)*"
                   r"(?:theorem|lemma|def|abbrev|instance|structure|class|inductive|axiom|opaque)\b")
 
@@ -66,6 +74,10 @@ def main():
             print("GUARD FAIL: declaration headers differ", f); return 1
         print("headers compared:", len(spans), "identical;", len(edits), "proof-term lines edited in", f)
         print("sha256 base", hashlib.sha256("\n".join(old).encode()).hexdigest(), "head", hashlib.sha256("\n".join(new).encode()).hexdigest())
+    total = sum(len(v) for v in ALLOWED.values())
+    if total != 8:
+        print("GUARD FAIL: cumulative proof-term edits are", total, "not 8"); return 1
+    print("cumulative proof-term edits relative to the Milestone 2 base:", total)
     print("STATEMENT_GUARD_PASS")
     return 0
 

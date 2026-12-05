@@ -987,7 +987,7 @@ theorem tau_sigma_pow5 (m : ℕ) (hm : 0 < m) (hmod : ∀ p : ℕ, p.Prime → p
   refine le_trans (Fq_le_Phi m hm hmod) ?_
   unfold Phi
   calc ∏ q ∈ S5, (if q ∣ m then beta q else 1) ≤ ∏ q ∈ S5, beta q := by
-        apply Finset.prod_le_prod
+        apply Finset.prod_le_prod₀
         · intro q _
           split_ifs
           · exact beta_nonneg q
@@ -2084,7 +2084,7 @@ theorem Mq_pow5 (u : ℕ) (hu : 0 < u) : (Mq u) ^ 5 * 160225 ≤ 7962624 * u := 
     exact local_q q _ (Nat.prime_of_mem_primeFactors hq'.1) hq'.2
   have hprod : ∏ q ∈ Sq u, ((u.factorization q + 1) ^ 5 * dq q)
       ≤ ∏ q ∈ Sq u, (nq q * q ^ (u.factorization q)) :=
-    Finset.prod_le_prod (fun q _ => Nat.zero_le _) hterm
+    Finset.prod_le_prod₀ (fun q _ => Nat.zero_le _) hterm
   have hM : (Mq u) ^ 5 = ∏ q ∈ Sq u, (u.factorization q + 1) ^ 5 := by
     unfold Mq
     exact (Finset.prod_pow _ _ _).symm
