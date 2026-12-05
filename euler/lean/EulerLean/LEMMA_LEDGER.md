@@ -515,3 +515,30 @@ EDd6.lean (imports EDc4, EDb9k): RPEigenAll (eigenvalue bound for ALL odd primes
 - Commit 5de3036, workflow "Euler spectral composition EDd6 (Lean)" run 46304593941 (#1): success, 43m 51s.
 - Axiom gate ok=true; EDd6.hprime_of_rpeigenAll and EDd6.euler_1747_of_rpeigenAll each report only propext, Classical.choice, Quot.sound.
 - Status unchanged: RPEigenAll/RPEigenAt/HPrime remain OPEN in Lean; Euler 1747 is CONDITIONAL on RPEigenAll.
+
+### L9 computational certification (rp-cert, single-prime Ramanujan-Petersson, weight 2), 2026-12-05
+Status: **COMPUTATIONAL CERTIFICATION PASS** (kernel build and axiom gate). This is a compilation result; it is kept separate from the statement audit below.
+
+- Repo TOTOGT/DM3-lab, branch `l9-cert-btrfs`, commit f432f33.
+- Run 47476476241: https://github.com/TOTOGT/DM3-lab/actions/runs/47476476241 - success, 1h 06m 54s; Lean build exit 0 (wall 2200 s); standard GitHub runner, compressed btrfs volume (zstd:1), compression ratio 8.63x (91.9 GB logical on 10.6 GB physical).
+- Axiom gate: exactly 9 declarations, each depends only on [propext, Classical.choice, Quot.sound]. Receipt step and receipt upload succeeded.
+- Checkpoint integrity: 351,152 files, sha256 compared against the live tree, 0 differences.
+- Artifacts (all under the run above): successor checkpoint `l9-ckpt-a2d4cdfb9e6b-47476476241-b1`, ID 15916696948 (7.06 GB); receipt `receipt-axiom-rp-btrfs-f432f339b0d6bb101a52a271c4ff73de03476f0a`, ID 15917205402; reports `l9-btrfs-reports-47476476241`, ID 15917325008.
+- Historical checkpoints 15868700081 and 15817860966 and the staged workflow `axiom-rp-cert-staged.yml` (e206572) are unchanged. Earlier failed and diagnostic runs (including 47454672702, see the diagnostic report) remain on record; they were infrastructure failures (disk and process lifecycle), not Lean verdicts.
+
+Statement audit of the nine gated declarations (HAND reading against source: AxiomMath/RamanujanPetersson at dd91d581 and rp-cert at f432f33; not independently reviewed):
+| Declaration | What it says | Verdict |
+|---|---|---|
+| `ramanujan_petersson`, `norm_coeff_le` | weight k >= 2, f in S_k(Gamma0(N)), a_1 = 1, T_p-eigenform at every prime p not dividing N => ‖a_p‖ <= 2 p^((k-1)/2); `coeff` is `(qExpansion 1 f).coeff` | matches name; hypotheses non-vacuous |
+| `norm_coeff_le_of_five_le` | same bound for one prime p, with 5 or 7 dividing N, k even | matches name (helper) |
+| `exists_restrict` | f of level N, N divides M => a form of level M with identical coefficients | matches name |
+| `even_of_ne_zero` | f != 0 on Gamma0(N) => k even (uses -1 in Gamma0) | matches name |
+| `ne_zero_of_coeff_one` | a_1 = 1 => f != 0 | matches name |
+| `RPCert.norm_coeff_le_single` | the bound with eigen-behaviour at ONE prime p not dividing N (level raised to N*l, l in {5,7}, l != p) | matches name; derived from the library theorem |
+| `RPCert.singlePrimeRP_weight2` | weight 2, one prime l not dividing N, a_1 = 1, eigen at l => ‖a_l‖ <= 2 sqrt(l) | matches name |
+| `RPCert.singlePrimeRP_certified` | `SinglePrimeRP` (the L8g statement, qExpansion on the mapGL image of Gamma0(N)) | matches its docstring; proved by `singlePrimeRP_weight2` |
+
+What this does and does not establish:
+- It certifies that the pinned Lean sources compile and that these nine declarations use only the standard axioms. Every theorem is an application of the Axiom library's Deligne-bound formalization at the pinned commit; L9 is NOT a new proof of Ramanujan-Petersson, and the library proof was not re-audited here beyond these statements.
+- The `RPEigen`/`RPEigenAll`/`FullLevelBound` obligations that Euler 1747 depends on are not discharged by this entry; Euler 1747 stays conditional on them as recorded above. How `SinglePrimeRP` connects to those hypotheses has not been shown here.
+- Not shown: that the hypotheses are inhabited in Lean (no witness form is constructed).
