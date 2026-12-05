@@ -277,7 +277,7 @@ theorem tau_le_Amaj {X : ℝ} (hX : 1 ≤ X) (n : ℕ) (hn : n ≠ 0) :
     try rfl
   rw [hτ]
   unfold Amaj
-  exact Finset.prod_le_prod (fun q _ => by positivity) (fun q _ => w_ge_succ hX _)
+  exact Finset.prod_le_prod₀ (fun q _ => by positivity) (fun q _ => w_ge_succ hX _)
 
 /-! ## 8. NEW: `reduction` with the majorant A_X and the restriction l ≡ 3 (mod 4)
 

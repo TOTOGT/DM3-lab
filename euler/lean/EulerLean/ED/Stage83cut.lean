@@ -987,7 +987,7 @@ theorem tau_sigma_pow5 (m : ℕ) (hm : 0 < m) (hmod : ∀ p : ℕ, p.Prime → p
   refine le_trans (Fq_le_Phi m hm hmod) ?_
   unfold Phi
   calc ∏ q ∈ S5, (if q ∣ m then beta q else 1) ≤ ∏ q ∈ S5, beta q := by
-        apply Finset.prod_le_prod
+        apply Finset.prod_le_prod₀
         · intro q _
           split_ifs
           · exact beta_nonneg q
@@ -2084,7 +2084,7 @@ theorem Mq_pow5 (u : ℕ) (hu : 0 < u) : (Mq u) ^ 5 * 160225 ≤ 7962624 * u := 
     exact local_q q _ (Nat.prime_of_mem_primeFactors hq'.1) hq'.2
   have hprod : ∏ q ∈ Sq u, ((u.factorization q + 1) ^ 5 * dq q)
       ≤ ∏ q ∈ Sq u, (nq q * q ^ (u.factorization q)) :=
-    Finset.prod_le_prod (fun q _ => Nat.zero_le _) hterm
+    Finset.prod_le_prod₀ (fun q _ => Nat.zero_le _) hterm
   have hM : (Mq u) ^ 5 = ∏ q ∈ Sq u, (u.factorization q + 1) ^ 5 := by
     unfold Mq
     exact (Finset.prod_pow _ _ _).symm
@@ -3699,7 +3699,7 @@ theorem num_card (n : ℕ) : (HurwitzA.hurwitzNum n).ncard = (Section75a.Hn n).n
     · rintro ⟨x, hx, rfl⟩
       exact num_mem hx
   rw [this]
-  exact Set.ncard_image_of_injOn (F_injOn n)
+  exact Set.InjOn.ncard_image (F_injOn n)
 
 theorem hjac (m : ℕ) (hm : m % 2 = 1) : (FourSq.R (2 * m)).card = 24 * Section79a.sg m := by
   obtain ⟨w, hw0, hw1, hw2, hw3⟩ := Section75a.exq 1 1 0 0
@@ -3856,7 +3856,7 @@ theorem unit_surj (A : Matrix (Fin 2) (Fin 2) (ZMod 3)) (hA : A.det = 1) :
     simpa using this
   have hc : (((Dset 1 : Finset _) : Set (Matrix (Fin 2) (Fin 2) (ZMod 3)))).ncard ≤
       (R3 '' {u : Quaternion ℚ | QH u ∧ Quaternion.normSq u = 1}).ncard := by
-    rw [Set.ncard_image_of_injOn hinj, hU, Set.ncard_coe_finset, card_Dset 1 one_ne_zero]
+    rw [Set.InjOn.ncard_image hinj, hU, Set.ncard_coe_finset, card_Dset 1 one_ne_zero]
   have heq := Set.eq_of_subset_of_ncard_le hsub hc (Finset.finite_toSet _)
   have hAm : A ∈ ((Dset 1 : Finset _) : Set (Matrix (Fin 2) (Fin 2) (ZMod 3))) := by
     rw [Finset.mem_coe, mem_Dset]; exact hA
