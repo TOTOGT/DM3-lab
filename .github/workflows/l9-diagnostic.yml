@@ -50,7 +50,7 @@ jobs:
     needs: guard
     if: github.ref_name == 'l9-diagnostic'
     runs-on: ubuntu-latest
-    timeout-minutes: 170
+    timeout-minutes: 240
     env:
       GH_TOKEN: ${{ github.token }}
       ZL: ${{ needs.guard.outputs.zl }}
@@ -68,11 +68,14 @@ jobs:
           LIB
           . /tmp/l9lib.sh; pt P0-start
           read -r S U A < <(df -B1 --output=size,used,avail / | tail -1); E usable_bytes $((U + A)); E root_size_bytes "$S"
-          python3 -I .github/l9/tests/test_l9.py 2>&1 | tail -4; bash .github/l9/tests/test_guard.sh
+          python3 -I .github/l9/tests/test_l9.py > out/00-selftest-unit.txt 2>&1 || { tail -30 out/00-selftest-unit.txt; echo "MANDATORY helper self-test failed: stopping before any measurement"; exit 1; }
+          tail -4 out/00-selftest-unit.txt
+          bash .github/l9/tests/test_guard.sh > out/00-selftest-guard.txt 2>&1 || { cat out/00-selftest-guard.txt; echo "MANDATORY process-group self-test failed: stopping"; exit 1; }
+          cat out/00-selftest-guard.txt
       - name: 01 runner storage inventory BEFORE any change
         run: |
           . /tmp/l9lib.sh
-          { date -u; df -h; lsblk 2>/dev/null; mount | grep -E ' / | /mnt '; nproc; free -m
+          { date -u; df -h || true; lsblk 2>/dev/null || true; mount | grep -E ' / | /mnt ' || true; nproc || true; free -m || true
             echo "== docker"; docker system df 2>/dev/null || true
             echo "== top directories (bytes)"; sudo du -xsB1 /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -n | tail -25
             echo "== hostedtoolcache"; sudo du -xsB1 /opt/hostedtoolcache/* 2>/dev/null | sort -n | tail -15
@@ -83,9 +86,10 @@ jobs:
           . /tmp/l9lib.sh
           if [ "${{ needs.guard.outputs.cleanup }}" = "true" ]; then
             P="/usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift"
-            { sudo du -sB1 $P 2>/dev/null; sudo rm -rf $P || true; } > out/02-cleanup.txt 2>&1
-            sudo swapoff -a || true; sudo rm -f /swapfile /mnt/swapfile
-            ms M02 PASS "cleanup applied (paths listed in 02-cleanup.txt)"
+            { sudo du -sB1 $P 2>/dev/null || true; } > out/02-cleanup.txt 2>&1      # optional measurement: du exits 1 when a listed path does not exist
+            CRC=0; sudo rm -rf $P >> out/02-cleanup.txt 2>&1 || CRC=$?              # the deletion itself is the real operation: its status is recorded
+            sudo swapoff -a || true; sudo rm -f /swapfile /mnt/swapfile || true     # optional: the runner's own swap, as in the certification workflow
+            if [ "$CRC" = 0 ]; then ms M02 PASS "cleanup applied (paths listed in 02-cleanup.txt)"; else ms M02 PARTIAL "rm returned $CRC; base measurement may be higher than the certification flow"; fi
           else ms M02 PASS "skipped by input"; fi
           pt P1-after-cleanup
       - name: 03 monitor and watchdog (process-group kill; 1 s poll)
@@ -113,20 +117,23 @@ jobs:
           done
           MON
           chmod +x mon.sh; RUNNER_TRACKING_ID="" setsid nohup ./mon.sh >/dev/null 2>&1 &
-          sleep 3; test -s out/monitor.tsv && echo "monitor running"; ph start
+          sleep 3
+          if test -s out/monitor.tsv; then echo "WATCHDOG=yes" >> "$GITHUB_ENV"; ms M00 PASS "monitor and watchdog running"; else echo "WATCHDOG=no" >> "$GITHUB_ENV"; ms M00 FAIL "monitor not running: disk-heavy steps 08 and 11 will not run without the watchdog"; fi
+          ph start
       - name: 04 tools and btrfs availability (never fails the job)
         run: |
           . /tmp/l9lib.sh
           sudo apt-get install -y zstd btrfs-progs >/dev/null 2>&1 || true
           sudo apt-get install -y btrfs-compsize >/dev/null 2>&1 || true
           sudo modprobe btrfs 2>&1 || true
-          { grep -w btrfs /proc/filesystems && echo kernel-btrfs=yes || echo kernel-btrfs=no; command -v mkfs.btrfs compsize zstd jq unzip; uname -r; } > out/04-tools.txt 2>&1; cat out/04-tools.txt
-          if grep -qw btrfs /proc/filesystems && command -v mkfs.btrfs >/dev/null; then echo "BTRFS=yes" >> "$GITHUB_ENV"; ms M03 PASS "kernel btrfs + mkfs.btrfs present"; else echo "BTRFS=no" >> "$GITHUB_ENV"; ms M03 FAIL "btrfs unavailable on this runner"; fi
+          { grep -w btrfs /proc/filesystems && echo kernel-btrfs=yes || echo kernel-btrfs=no; for t in mkfs.btrfs compsize zstd jq unzip; do command -v $t || echo "absent: $t"; done; uname -r; } > out/04-tools.txt 2>&1
+          cat out/04-tools.txt
+          if grep -qw btrfs /proc/filesystems && command -v mkfs.btrfs >/dev/null && command -v zstd >/dev/null; then echo "BTRFS=yes" >> "$GITHUB_ENV"; ms M03 PASS "kernel btrfs + mkfs.btrfs + zstd present (compsize optional: $(command -v compsize >/dev/null && echo present || echo absent))"; else echo "BTRFS=no" >> "$GITHUB_ENV"; ms M03 FAIL "btrfs or zstd unavailable on this runner"; fi
           pt P2-after-tools
       - name: 05 base remeasure (elan, lake update, mathlib cache; NOT a build)
         id: base
         continue-on-error: true
-        timeout-minutes: 50
+        timeout-minutes: 40
         run: |
           . /tmp/l9lib.sh; ph base; pt P3-before-base
           set -eo pipefail
@@ -147,21 +154,30 @@ jobs:
         run: |
           . /tmp/l9lib.sh; ms M04 FAIL "base remeasure failed; dependency analysis and projections will be INVALID"
       - name: 06 download artifact; digest and zip CRC enforced
+        timeout-minutes: 20
         run: |
           . /tmp/l9lib.sh; ph download; set -eo pipefail
-          for id in "$CKPT_ID" "$OTHER_ID"; do gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id" > out/06-artifact-$id.json || echo "metadata for $id unavailable"; done
-          jq '{id,name,size_in_bytes,created_at,expires_at,expired,digest}' out/06-artifact-$CKPT_ID.json out/06-artifact-$OTHER_ID.json || true
-          test "$(jq -r .expired out/06-artifact-$CKPT_ID.json)" = "false" || { ms M05 FAIL "artifact expired"; exit 1; }
-          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$CKPT_ID/zip" > ckpt.zip
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$CKPT_ID" > out/06-artifact-$CKPT_ID.json || { ms M05 FAIL "metadata for the diagnostic artifact unavailable"; exit 1; }   # mandatory
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$OTHER_ID" > out/06-artifact-$OTHER_ID.json || echo "metadata for $OTHER_ID unavailable (optional: expiry record only)"   # optional
+          jq '{id,name,size_in_bytes,created_at,expires_at,expired,digest}' out/06-artifact-$CKPT_ID.json || { ms M05 FAIL "metadata unparseable"; exit 1; }
+          jq '{id,name,size_in_bytes,created_at,expires_at,expired,digest}' out/06-artifact-$OTHER_ID.json || true
+          test "$(jq -r .expired out/06-artifact-$CKPT_ID.json)" = "false" || { ms M05 FAIL "artifact expired or state unknown"; exit 1; }
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$CKPT_ID/zip" > ckpt.zip || { ms M05 FAIL "download failed"; exit 1; }
           set +e; python3 -I .github/l9/l9_diag.py digest ckpt.zip out/06-artifact-$CKPT_ID.json | tee out/06-digest.txt; RC=${PIPESTATUS[0]}; set -e
           case "$RC" in 0) E digest_verified 1; ms M05 PASS "digest matches (recomputed over the downloaded zip bytes)";; 4) E digest_verified 0; ms M05 PARTIAL "API digest unavailable: integrity UNVERIFIED by digest";; *) ms M05 FAIL "digest mismatch: restoration stopped"; exit 1;; esac
           E archive_zip_bytes "$(stat -c %s ckpt.zip)"
           if unzip -tq ckpt.zip > out/06-zip-crc.txt 2>&1; then ms M06 PASS "all zip member CRCs verified"; else ms M06 FAIL "zip CRC test failed"; exit 1; fi
-          unzip -l ckpt.zip > out/06-zip-listing.txt; mkdir ckpt; unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
-          ls -la ckpt; cat ckpt/COMPAT.txt ckpt/PROGRESS.txt 2>/dev/null | tee out/06-compat-progress.txt
+          unzip -l ckpt.zip > out/06-zip-listing.txt; mkdir ckpt
+          unzip -q ckpt.zip -d ckpt || { ms M06 FAIL "unzip failed"; exit 1; }   # mandatory (not inside an && list, so errexit applies)
+          rm -f ckpt.zip
+          ls -la ckpt
+          cat ckpt/COMPAT.txt | tee out/06-compat-progress.txt                    # mandatory: COMPAT.txt must exist
+          cat ckpt/PROGRESS.txt 2>/dev/null | tee -a out/06-compat-progress.txt || true   # optional
           ( cd ckpt && sha256sum * ) > out/06-ckpt-file-sha256.txt
           ls ckpt | grep -iE 'sha|manifest|checksum' | grep -v lake-manifest > out/06-producer-manifest.txt || echo "no producer-side checksum manifest in the artifact" | tee out/06-producer-manifest.txt
-          PB=$(stat -c %s ckpt/ckpt.tar.zst.part-* | awk '{s+=$1} END{print s+0}'); E archive_bytes "$PB"; python3 -I .github/l9/l9_diag.py frame "$(ls ckpt/ckpt.tar.zst.part-* | head -1)" | tee out/06-zstd-frame.txt
+          ls ckpt/ckpt.tar.zst.part-* > /dev/null || { ms M05 FAIL "artifact contains no archive parts"; exit 1; }
+          PB=$(stat -c %s ckpt/ckpt.tar.zst.part-* | awk '{s+=$1} END{print s+0}'); E archive_bytes "$PB"
+          python3 -I .github/l9/l9_diag.py frame "$(ls ckpt/ckpt.tar.zst.part-* | head -1)" | tee out/06-zstd-frame.txt || { ms M05 FAIL "first part is not a zstd frame"; exit 1; }
           pt P5-after-download
       - name: 07 compatibility against the artifact (invalidates dependency analysis and projections on failure)
         run: |
@@ -178,15 +194,16 @@ jobs:
           [ "$(grep -c ' ok' out/07-compat.txt)" -ge 6 ] || OK=0
           E compat_ok "$OK"; if [ "$OK" = 1 ]; then ms M07 PASS "key, pins, manifest hash, three revisions"; else ms M07 FAIL "see 07-compat.txt: remaining-module count and forecast INVALID"; fi
       - name: 08 sparse btrfs loop volume, compression proof, guarded restore
-        if: env.BTRFS == 'yes'
-        timeout-minutes: 75
+        if: env.BTRFS == 'yes' && env.WATCHDOG == 'yes'
+        timeout-minutes: 50
         run: |
           . /tmp/l9lib.sh; set -eo pipefail; ph mkfs; pt P6-before-image
-          sudo truncate -s 200G /l9vol.img; sudo mkfs.btrfs -q -f /l9vol.img
+          sudo truncate -s 200G /l9vol.img; sudo mkfs.btrfs -q -f /l9vol.img || { ms M08 FAIL "mkfs.btrfs failed"; exit 1; }
           read -r APP BLK < <(stat -c '%s %b' /l9vol.img); ALLOC=$((BLK * 512))
           echo "image apparent $APP B, allocated $ALLOC B after mkfs"; E image_alloc_after_mkfs "$ALLOC"
           if [ "$ALLOC" -lt 2147483648 ] && [ "$APP" -ge 214748364800 ]; then ms M08 PASS "sparse: apparent $APP B, allocated $ALLOC B"; else ms M08 FAIL "image not sparse (apparent $APP, allocated $ALLOC)"; exit 1; fi
-          sudo mkdir -p /l9vol; sudo mount -o loop,compress-force=zstd:${ZL},noatime /l9vol.img /l9vol; sudo chown "$USER" /l9vol
+          sudo mkdir -p /l9vol; sudo mount -o loop,compress-force=zstd:${ZL},noatime /l9vol.img /l9vol || { ms M09 FAIL "mount failed"; exit 1; }
+          sudo chown "$USER" /l9vol
           grep ' /l9vol ' /proc/mounts | tee out/08-mount.txt
           grep -q "compress-force=zstd:${ZL}" out/08-mount.txt || { ms M09 FAIL "compress option absent from mount"; exit 1; }
           B0=$(( $(stat -c %b /l9vol.img) * 512 )); dd if=/dev/zero of=/l9vol/zero.bin bs=1M count=512 conv=fsync status=none; sync
@@ -196,19 +213,20 @@ jobs:
           echo 8589934592 > /tmp/l9-guard-min; rm -f out/WATCHDOG-TRIPPED.txt; ph extract
           C0=$(cpu); T0=$(date +%s)
           setsid bash -c 'set -o pipefail; cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C /l9vol' 2> out/08-extract-stderr.txt & P=$!
-          sleep 1; ps -o pgid= -p $P | tr -d ' ' > /tmp/l9-guard-pgid
+          sleep 1; { ps -o pgid= -p $P | tr -d ' ' > /tmp/l9-guard-pgid; } || true   # optional: the job may already have ended
           set +e; wait $P; RC=$?; set -e; rm -f /tmp/l9-guard-pgid
           T1=$(date +%s); C1=$(cpu); sync; ph extracted
           { echo "exit code $RC"; echo "wall seconds $((T1 - T0))"; echo "system-wide busy CPU seconds (incl. kernel threads) $(( (C1 - C0) / $(getconf CLK_TCK) ))"; echo "watchdog: $(cat out/WATCHDOG-TRIPPED.txt 2>/dev/null || echo not tripped)"; } | tee out/08-extract-measure.txt
           { sudo btrfs filesystem usage -b /l9vol; sudo btrfs filesystem df -b /l9vol; command -v compsize >/dev/null && sudo compsize -b /l9vol; } > out/08-btrfs-usage.txt 2>&1 || true
-          LB=$(sudo du -sB1 --apparent-size /l9vol | cut -f1); PHY=$(( $(stat -c %b /l9vol.img) * 512 )); E vol_logical_bytes "$LB"; E vol_physical_bytes "$PHY"
-          echo "logical $LB B; image physical $PHY B; ratio $(awk -v a=$LB -v b=$PHY 'BEGIN{printf "%.2f", a/b}')"; pt P7-after-extract
+          LB=$(sudo du -sB1 --apparent-size /l9vol | cut -f1) || LB=""; PHY=$(( $(stat -c %b /l9vol.img) * 512 ))   # a missing size stays absent; the projection then reports UNKNOWN
+          if [ -n "$LB" ]; then E vol_logical_bytes "$LB"; fi; E vol_physical_bytes "$PHY"
+          echo "logical ${LB:-unknown} B; image physical $PHY B; ratio $(awk -v a="${LB:-0}" -v b=$PHY 'BEGIN{printf "%.2f", a/b}')"; pt P7-after-extract
           if [ -s out/WATCHDOG-TRIPPED.txt ]; then ms M10 FAIL "WATCHDOG stopped extraction: $(cat out/WATCHDOG-TRIPPED.txt)"; exit 1; fi
           [ "$RC" = 0 ] || { ms M10 FAIL "extraction exit $RC (see 08-extract-stderr.txt)"; exit 1; }
           ms M10 PASS "wall $((T1 - T0)) s; retained archive parts counted in the diagnostic peak"
       - name: 09 integrity (zstd stream test, structured tar metadata, strict structure check, sha256 manifest)
         if: env.BTRFS == 'yes'
-        timeout-minutes: 60
+        timeout-minutes: 55
         run: |
           . /tmp/l9lib.sh; set -o pipefail; ph integrity
           if cat ckpt/ckpt.tar.zst.part-* | zstd -t - > out/09-zstd-test.txt 2>&1; then ms M11 PASS "all zstd frames decode (checksums verified where the frame flag is set; see 06-zstd-frame.txt)"; else ms M11 FAIL "zstd stream test failed"; fi
@@ -216,25 +234,28 @@ jobs:
           if python3 -I .github/l9/l9_diag.py verify out/09-tar-meta.jsonl /l9vol out/09-structure.txt; then ms M12 PASS "see 09-structure.txt"; else ms M12 FAIL "see 09-structure.txt"; fi
           if awk -F'\t' '$1=="M10"{s=$2} $1=="M11"{a=$2} $1=="M12"{b=$2} END{exit !(s=="PASS" && a=="PASS" && b=="PASS")}' out/milestones.tsv; then E integrity_ok 1; else E integrity_ok 0; echo "integrity gate: M10/M11/M12 not all PASS; footprint continues to be measured but the projection will be qualified"; fi
           ph hash
-          ( cd /l9vol && timeout 1200 bash -c "find . -type f -print0 | xargs -0 -P $(nproc) -n 200 sha256sum" ) > out/09-manifest.sha256; RC=$?
+          ( cd /l9vol && timeout 900 bash -c "find . -type f -print0 | xargs -0 -P $(nproc) -n 200 sha256sum" ) > out/09-manifest.sha256 && RC=0 || RC=$?
           N=$(wc -l < out/09-manifest.sha256); if [ "$RC" = 0 ] && [ "$N" -gt 0 ]; then ms M13 PASS "$N files hashed (self-generated manifest; artifact has no producer manifest unless 06-producer-manifest.txt lists one)"; else ms M13 PARTIAL "hash pass rc=$RC, $N files"; fi
       - name: 10 inventory (artifact-presence estimate)
         if: env.BTRFS == 'yes'
+        timeout-minutes: 15
         run: |
           . /tmp/l9lib.sh; ph inventory
-          python3 -I .github/l9/l9_diag.py inventory --src rp-cert --build /l9vol/rp-cert --out out/10-inventory
+          python3 -I .github/l9/l9_diag.py inventory --src rp-cert --build /l9vol/rp-cert --out out/10-inventory || { ms M14 FAIL "inventory helper failed"; exit 1; }
           if [ "$(jq -r '.unresolved + .parser_disagreements + .built_not_in_closure' out/10-inventory.json)" = 0 ]; then ms M14 PASS "estimate; parser cross-checks clean"; else ms M14 PARTIAL "estimate; unresolved/disagreeing/extra modules present (see 10-inventory.txt)"; fi
       - name: 11 checkpoint-save simulation (certification command; output kept on the runner only, then removed)
-        if: env.BTRFS == 'yes'
-        timeout-minutes: 45
+        if: env.BTRFS == 'yes' && env.WATCHDOG == 'yes'
+        timeout-minutes: 40
         run: |
           . /tmp/l9lib.sh; set -eo pipefail; ph savesim; sudo mkdir -p /ckptsim; sudo chown "$USER" /ckptsim
           cd /l9vol; paths=""
           for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
-          UB=$(du -scB1 --apparent-size $paths | tail -1 | cut -f1); cd "$GITHUB_WORKSPACE"; E sim_logical_bytes "$UB"
+          UB=$(du -scB1 --apparent-size $paths | tail -1 | cut -f1) || UB=""; cd "$GITHUB_WORKSPACE"
+          [ -n "$UB" ] || { E sim_ok 0; ms M15 FAIL "could not size the state to be archived"; exit 1; }
+          E sim_logical_bytes "$UB"
           echo 6442450944 > /tmp/l9-guard-min; C0=$(cpu); T0=$(date +%s)
           setsid bash -c "set -o pipefail; cd /l9vol && tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - /ckptsim/ckpt.tar.zst.part-" 2> out/11-save-stderr.txt & P=$!
-          sleep 1; ps -o pgid= -p $P | tr -d ' ' > /tmp/l9-guard-pgid
+          sleep 1; { ps -o pgid= -p $P | tr -d ' ' > /tmp/l9-guard-pgid; } || true
           set +e; wait $P; RC=$?; set -e; rm -f /tmp/l9-guard-pgid
           T1=$(date +%s); C1=$(cpu); AB=$(du -scB1 /ckptsim | tail -1 | cut -f1); ph savesim-end
           { echo "exit $RC; wall $((T1 - T0)) s; system-wide busy CPU s $(( (C1 - C0) / $(getconf CLK_TCK) )); archive $AB B for $UB B logical; original artifact archive $(grep ^archive_bytes= out/measured.env | cut -d= -f2) B"; echo "watchdog: $(cat out/WATCHDOG-TRIPPED.txt 2>/dev/null || echo not tripped)"; } | tee out/11-save-measure.txt
