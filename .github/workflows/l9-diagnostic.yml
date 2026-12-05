@@ -1,0 +1,270 @@
+name: "L9 diagnostic (MEASUREMENT ONLY - no certification build)"
+# Measurement-only. Restores checkpoint artifact 15868700081 (read-only download) into a sparse compressed btrfs loop volume and measures
+# runner base storage, compressed-fs behaviour, per-type footprint, remaining-module ESTIMATE, integrity, a checkpoint-save simulation and projected peak storage.
+# It never runs lake build, never uploads a checkpoint-named artifact, never deletes or modifies any GitHub artifact, uses no paid runner.
+# Runner-side deletions: (1) the SAME cleanup paths the certification workflow already uses (input apply_existing_cleanup), (2) this run's own temp dirs.
+on:
+  workflow_dispatch:
+    inputs:
+      apply_existing_cleanup:
+        description: "apply the certification workflow's existing runner cleanup first (true/false)"
+        required: false
+        default: "true"
+      zstd_level:
+        description: "btrfs compress-force=zstd:N, one digit 1-9"
+        required: false
+        default: "1"
+  push:
+    branches:
+      - l9-diagnostic
+    paths:
+      - .github/workflows/l9-diagnostic.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: l9-diagnostic
+  cancel-in-progress: false
+env:
+  CKPT_ID: "15868700081"
+  OTHER_ID: "15817860966"
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      zl: ${{ steps.v.outputs.zl }}
+      cleanup: ${{ steps.v.outputs.cleanup }}
+    steps:
+      - id: v
+        env:
+          REF: ${{ github.ref_name }}
+          ZLIN: ${{ inputs.zstd_level }}
+          CLIN: ${{ inputs.apply_existing_cleanup }}
+        run: |
+          [ "$REF" = "l9-diagnostic" ] || { echo "refused: allowlist permits only branch l9-diagnostic (got '$REF')"; exit 1; }
+          ZL="${ZLIN:-1}"; case "$ZL" in [1-9]) ;; *) echo "invalid zstd_level '$ZL'"; exit 1;; esac
+          CL="${CLIN:-true}"; case "$CL" in true|false) ;; *) echo "invalid apply_existing_cleanup '$CL'"; exit 1;; esac
+          echo "zl=$ZL" >> "$GITHUB_OUTPUT"; echo "cleanup=$CL" >> "$GITHUB_OUTPUT"
+  diag:
+    needs: guard
+    if: github.ref_name == 'l9-diagnostic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ZL: ${{ needs.guard.outputs.zl }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 00 helpers and helper self-tests
+        run: |
+          mkdir -p out; : > out/milestones.tsv; : > out/measured.env; : > out/df-points.tsv; : > out/phases.tsv; : > out/monitor.tsv
+          cat > /tmp/l9lib.sh <<'LIB'
+          ms() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> out/milestones.tsv; echo "MILESTONE $1 $2 $3"; }
+          E()  { echo "$1=$2" >> out/measured.env; }
+          ph() { printf '%s\t%s\n' "$(date +%s)" "$1" >> out/phases.tsv; }
+          pt() { read -r S U A < <(df -B1 --output=size,used,avail / | tail -1); printf '%s\t%s\t%s\t%s\n' "$1" "$S" "$U" "$A" >> out/df-points.tsv; echo "DF-POINT $1 size=$S used=$U avail=$A"; }
+          cpu() { awk '/^cpu /{print $2+$3+$4+$7+$8}' /proc/stat; }
+          LIB
+          . /tmp/l9lib.sh; pt P0-start
+          read -r S U A < <(df -B1 --output=size,used,avail / | tail -1); E usable_bytes $((U + A)); E root_size_bytes "$S"
+          python3 -I .github/l9/tests/test_l9.py 2>&1 | tail -4; bash .github/l9/tests/test_guard.sh
+      - name: 01 runner storage inventory BEFORE any change
+        run: |
+          . /tmp/l9lib.sh
+          { date -u; df -h; lsblk 2>/dev/null; mount | grep -E ' / | /mnt '; nproc; free -m
+            echo "== docker"; docker system df 2>/dev/null || true
+            echo "== top directories (bytes)"; sudo du -xsB1 /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -n | tail -25
+            echo "== hostedtoolcache"; sudo du -xsB1 /opt/hostedtoolcache/* 2>/dev/null | sort -n | tail -15
+            echo "== largest dpkg packages (KiB)"; dpkg-query -Wf '${Installed-Size}\t${Package}\n' | sort -n | tail -25
+          } > out/01-runner-before.txt 2>&1; head -50 out/01-runner-before.txt; ms M01 PASS "see 01-runner-before.txt"
+      - name: 02 existing cleanup (same paths as the certification workflow; runner-provided software only)
+        run: |
+          . /tmp/l9lib.sh
+          if [ "${{ needs.guard.outputs.cleanup }}" = "true" ]; then
+            P="/usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift"
+            { sudo du -sB1 $P 2>/dev/null; sudo rm -rf $P || true; } > out/02-cleanup.txt 2>&1
+            sudo swapoff -a || true; sudo rm -f /swapfile /mnt/swapfile
+            ms M02 PASS "cleanup applied (paths listed in 02-cleanup.txt)"
+          else ms M02 PASS "skipped by input"; fi
+          pt P1-after-cleanup
+      - name: 03 monitor and watchdog (process-group kill; 1 s poll)
+        run: |
+          . /tmp/l9lib.sh
+          cat > mon.sh <<'MON'
+          #!/bin/bash
+          i=0
+          while true; do
+            read -r U A < <(df -B1 --output=used,avail / | tail -1)
+            if [ -f /tmp/l9-guard-pgid ]; then
+              MIN=$(cat /tmp/l9-guard-min 2>/dev/null || echo 8589934592)
+              if [ "$A" -lt "$MIN" ]; then
+                PG=$(cat /tmp/l9-guard-pgid)
+                echo "$(date +%s) WATCHDOG: root avail $A < reserve $MIN; killing process group $PG" >> out/WATCHDOG-TRIPPED.txt
+                kill -TERM -- -"$PG" 2>/dev/null; sleep 2; kill -KILL -- -"$PG" 2>/dev/null; rm -f /tmp/l9-guard-pgid
+              fi
+            fi
+            if [ $((i % 5)) -eq 0 ]; then
+              IMG=0; [ -f /l9vol.img ] && IMG=$(( $(stat -c %b /l9vol.img) * 512 ))
+              read -r MU MA < <(free -m | awk '/^Mem/{print $3, $7}'); SU=$(free -m | awk '/^Swap/{print $3}')
+              printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$U" "$A" "$IMG" "$MU" "$MA" "$SU" >> out/monitor.tsv
+            fi
+            i=$((i+1)); sleep 1
+          done
+          MON
+          chmod +x mon.sh; RUNNER_TRACKING_ID="" setsid nohup ./mon.sh >/dev/null 2>&1 &
+          sleep 3; test -s out/monitor.tsv && echo "monitor running"; ph start
+      - name: 04 tools and btrfs availability (never fails the job)
+        run: |
+          . /tmp/l9lib.sh
+          sudo apt-get install -y zstd btrfs-progs >/dev/null 2>&1 || true
+          sudo apt-get install -y btrfs-compsize >/dev/null 2>&1 || true
+          sudo modprobe btrfs 2>&1 || true
+          { grep -w btrfs /proc/filesystems && echo kernel-btrfs=yes || echo kernel-btrfs=no; command -v mkfs.btrfs compsize zstd jq unzip; uname -r; } > out/04-tools.txt 2>&1; cat out/04-tools.txt
+          if grep -qw btrfs /proc/filesystems && command -v mkfs.btrfs >/dev/null; then echo "BTRFS=yes" >> "$GITHUB_ENV"; ms M03 PASS "kernel btrfs + mkfs.btrfs present"; else echo "BTRFS=no" >> "$GITHUB_ENV"; ms M03 FAIL "btrfs unavailable on this runner"; fi
+          pt P2-after-tools
+      - name: 05 base remeasure (elan, lake update, mathlib cache; NOT a build)
+        id: base
+        continue-on-error: true
+        timeout-minutes: 50
+        run: |
+          . /tmp/l9lib.sh; ph base; pt P3-before-base
+          set -eo pipefail
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"; echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          echo "$PINS" > rp-cert-pins.txt
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12 )
+          echo "$KEY" > out/05-key.txt; echo "compat key computed before lake update: $KEY"
+          cd rp-cert; lake update; lake exe cache get
+          for pk in RamanujanPetersson mathlib Stacks; do test -d .lake/packages/$pk/.git; git -C .lake/packages/$pk rev-parse HEAD; done | tee ../out/05-revs.txt
+          cd ..; E sources_ok 1; pt P4-after-base
+          read -r S U A < <(df -B1 --output=size,used,avail / | tail -1); E base_used_bytes "$U"
+          ms M04 PASS "base used $U B of usable $((U + A)) B (OS + tools + toolchain + sources + mathlib cache)"
+      - name: 05b record base failure
+        if: steps.base.outcome == 'failure'
+        run: |
+          . /tmp/l9lib.sh; ms M04 FAIL "base remeasure failed; dependency analysis and projections will be INVALID"
+      - name: 06 download artifact; digest and zip CRC enforced
+        run: |
+          . /tmp/l9lib.sh; ph download; set -eo pipefail
+          for id in "$CKPT_ID" "$OTHER_ID"; do gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id" > out/06-artifact-$id.json || echo "metadata for $id unavailable"; done
+          jq '{id,name,size_in_bytes,created_at,expires_at,expired,digest}' out/06-artifact-$CKPT_ID.json out/06-artifact-$OTHER_ID.json || true
+          test "$(jq -r .expired out/06-artifact-$CKPT_ID.json)" = "false" || { ms M05 FAIL "artifact expired"; exit 1; }
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$CKPT_ID/zip" > ckpt.zip
+          set +e; python3 -I .github/l9/l9_diag.py digest ckpt.zip out/06-artifact-$CKPT_ID.json | tee out/06-digest.txt; RC=${PIPESTATUS[0]}; set -e
+          case "$RC" in 0) E digest_verified 1; ms M05 PASS "digest matches (recomputed over the downloaded zip bytes)";; 4) E digest_verified 0; ms M05 PARTIAL "API digest unavailable: integrity UNVERIFIED by digest";; *) ms M05 FAIL "digest mismatch: restoration stopped"; exit 1;; esac
+          E archive_zip_bytes "$(stat -c %s ckpt.zip)"
+          if unzip -tq ckpt.zip > out/06-zip-crc.txt 2>&1; then ms M06 PASS "all zip member CRCs verified"; else ms M06 FAIL "zip CRC test failed"; exit 1; fi
+          unzip -l ckpt.zip > out/06-zip-listing.txt; mkdir ckpt; unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+          ls -la ckpt; cat ckpt/COMPAT.txt ckpt/PROGRESS.txt 2>/dev/null | tee out/06-compat-progress.txt
+          ( cd ckpt && sha256sum * ) > out/06-ckpt-file-sha256.txt
+          ls ckpt | grep -iE 'sha|manifest|checksum' | grep -v lake-manifest > out/06-producer-manifest.txt || echo "no producer-side checksum manifest in the artifact" | tee out/06-producer-manifest.txt
+          PB=$(stat -c %s ckpt/ckpt.tar.zst.part-* | awk '{s+=$1} END{print s+0}'); E archive_bytes "$PB"; python3 -I .github/l9/l9_diag.py frame "$(ls ckpt/ckpt.tar.zst.part-* | head -1)" | tee out/06-zstd-frame.txt
+          pt P5-after-download
+      - name: 07 compatibility against the artifact (invalidates dependency analysis and projections on failure)
+        run: |
+          . /tmp/l9lib.sh; ph compat; OK=1
+          test -f out/05-key.txt || { echo "no locally computed key (base step failed)"; OK=0; }
+          C=ckpt/COMPAT.txt; test -f "$C" || { echo "no COMPAT.txt"; OK=0; }
+          if [ "$OK" = 1 ]; then
+            grep -qx "key=$(cat out/05-key.txt)" "$C" && echo "key ok" || { echo "KEY MISMATCH"; OK=0; }
+            grep -qx "pins=$(cat rp-cert-pins.txt)" "$C" && echo "pins ok" || { echo "PINS MISMATCH"; OK=0; }
+            grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" "$C" && echo "manifest hash ok" || { echo "MANIFEST HASH MISMATCH"; OK=0; }
+            for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" "$C" && echo "rev ok $pk" || { echo "REVISION MISMATCH $pk"; OK=0; }; done
+          fi 2>&1 | tee out/07-compat.txt
+          OK=$(grep -c MISMATCH out/07-compat.txt | awk '{print ($1==0)?1:0}'); grep -q "no locally computed key\|no COMPAT" out/07-compat.txt && OK=0
+          [ "$(grep -c ' ok' out/07-compat.txt)" -ge 6 ] || OK=0
+          E compat_ok "$OK"; if [ "$OK" = 1 ]; then ms M07 PASS "key, pins, manifest hash, three revisions"; else ms M07 FAIL "see 07-compat.txt: remaining-module count and forecast INVALID"; fi
+      - name: 08 sparse btrfs loop volume, compression proof, guarded restore
+        if: env.BTRFS == 'yes'
+        timeout-minutes: 75
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph mkfs; pt P6-before-image
+          sudo truncate -s 200G /l9vol.img; sudo mkfs.btrfs -q -f /l9vol.img
+          read -r APP BLK < <(stat -c '%s %b' /l9vol.img); ALLOC=$((BLK * 512))
+          echo "image apparent $APP B, allocated $ALLOC B after mkfs"; E image_alloc_after_mkfs "$ALLOC"
+          if [ "$ALLOC" -lt 2147483648 ] && [ "$APP" -ge 214748364800 ]; then ms M08 PASS "sparse: apparent $APP B, allocated $ALLOC B"; else ms M08 FAIL "image not sparse (apparent $APP, allocated $ALLOC)"; exit 1; fi
+          sudo mkdir -p /l9vol; sudo mount -o loop,compress-force=zstd:${ZL},noatime /l9vol.img /l9vol; sudo chown "$USER" /l9vol
+          grep ' /l9vol ' /proc/mounts | tee out/08-mount.txt
+          grep -q "compress-force=zstd:${ZL}" out/08-mount.txt || { ms M09 FAIL "compress option absent from mount"; exit 1; }
+          B0=$(( $(stat -c %b /l9vol.img) * 512 )); dd if=/dev/zero of=/l9vol/zero.bin bs=1M count=512 conv=fsync status=none; sync
+          B1=$(( $(stat -c %b /l9vol.img) * 512 )); rm -f /l9vol/zero.bin; sync
+          if [ $((B1 - B0)) -lt 134217728 ]; then ms M09 PASS "zstd:${ZL} active before extraction (512 MiB of zeros grew the image by $((B1 - B0)) B)"; else ms M09 FAIL "no compression effect: $((B1 - B0)) B"; exit 1; fi
+          # guarded extraction in its own process group; parts are RETAINED here (diagnostic only; the certification flow deletes each part as read)
+          echo 8589934592 > /tmp/l9-guard-min; rm -f out/WATCHDOG-TRIPPED.txt; ph extract
+          C0=$(cpu); T0=$(date +%s)
+          setsid bash -c 'set -o pipefail; cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C /l9vol' 2> out/08-extract-stderr.txt & P=$!
+          sleep 1; ps -o pgid= -p $P | tr -d ' ' > /tmp/l9-guard-pgid
+          set +e; wait $P; RC=$?; set -e; rm -f /tmp/l9-guard-pgid
+          T1=$(date +%s); C1=$(cpu); sync; ph extracted
+          { echo "exit code $RC"; echo "wall seconds $((T1 - T0))"; echo "system-wide busy CPU seconds (incl. kernel threads) $(( (C1 - C0) / $(getconf CLK_TCK) ))"; echo "watchdog: $(cat out/WATCHDOG-TRIPPED.txt 2>/dev/null || echo not tripped)"; } | tee out/08-extract-measure.txt
+          { sudo btrfs filesystem usage -b /l9vol; sudo btrfs filesystem df -b /l9vol; command -v compsize >/dev/null && sudo compsize -b /l9vol; } > out/08-btrfs-usage.txt 2>&1 || true
+          LB=$(sudo du -sB1 --apparent-size /l9vol | cut -f1); PHY=$(( $(stat -c %b /l9vol.img) * 512 )); E vol_logical_bytes "$LB"; E vol_physical_bytes "$PHY"
+          echo "logical $LB B; image physical $PHY B; ratio $(awk -v a=$LB -v b=$PHY 'BEGIN{printf "%.2f", a/b}')"; pt P7-after-extract
+          if [ -s out/WATCHDOG-TRIPPED.txt ]; then ms M10 FAIL "WATCHDOG stopped extraction: $(cat out/WATCHDOG-TRIPPED.txt)"; exit 1; fi
+          [ "$RC" = 0 ] || { ms M10 FAIL "extraction exit $RC (see 08-extract-stderr.txt)"; exit 1; }
+          ms M10 PASS "wall $((T1 - T0)) s; retained archive parts counted in the diagnostic peak"
+      - name: 09 integrity (zstd stream test, structured tar metadata, strict structure check, sha256 manifest)
+        if: env.BTRFS == 'yes'
+        timeout-minutes: 60
+        run: |
+          . /tmp/l9lib.sh; set -o pipefail; ph integrity
+          if cat ckpt/ckpt.tar.zst.part-* | zstd -t - > out/09-zstd-test.txt 2>&1; then ms M11 PASS "all zstd frames decode (checksums verified where the frame flag is set; see 06-zstd-frame.txt)"; else ms M11 FAIL "zstd stream test failed"; fi
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | python3 -I .github/l9/l9_diag.py tarmeta out/09-tar-meta.jsonl | tee out/09-tarmeta.txt || true
+          if python3 -I .github/l9/l9_diag.py verify out/09-tar-meta.jsonl /l9vol out/09-structure.txt; then ms M12 PASS "see 09-structure.txt"; else ms M12 FAIL "see 09-structure.txt"; fi
+          if awk -F'\t' '$1=="M10"{s=$2} $1=="M11"{a=$2} $1=="M12"{b=$2} END{exit !(s=="PASS" && a=="PASS" && b=="PASS")}' out/milestones.tsv; then E integrity_ok 1; else E integrity_ok 0; echo "integrity gate: M10/M11/M12 not all PASS; footprint continues to be measured but the projection will be qualified"; fi
+          ph hash
+          ( cd /l9vol && timeout 1200 bash -c "find . -type f -print0 | xargs -0 -P $(nproc) -n 200 sha256sum" ) > out/09-manifest.sha256; RC=$?
+          N=$(wc -l < out/09-manifest.sha256); if [ "$RC" = 0 ] && [ "$N" -gt 0 ]; then ms M13 PASS "$N files hashed (self-generated manifest; artifact has no producer manifest unless 06-producer-manifest.txt lists one)"; else ms M13 PARTIAL "hash pass rc=$RC, $N files"; fi
+      - name: 10 inventory (artifact-presence estimate)
+        if: env.BTRFS == 'yes'
+        run: |
+          . /tmp/l9lib.sh; ph inventory
+          python3 -I .github/l9/l9_diag.py inventory --src rp-cert --build /l9vol/rp-cert --out out/10-inventory
+          if [ "$(jq -r '.unresolved + .parser_disagreements + .built_not_in_closure' out/10-inventory.json)" = 0 ]; then ms M14 PASS "estimate; parser cross-checks clean"; else ms M14 PARTIAL "estimate; unresolved/disagreeing/extra modules present (see 10-inventory.txt)"; fi
+      - name: 11 checkpoint-save simulation (certification command; output kept on the runner only, then removed)
+        if: env.BTRFS == 'yes'
+        timeout-minutes: 45
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph savesim; sudo mkdir -p /ckptsim; sudo chown "$USER" /ckptsim
+          cd /l9vol; paths=""
+          for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
+          UB=$(du -scB1 --apparent-size $paths | tail -1 | cut -f1); cd "$GITHUB_WORKSPACE"; E sim_logical_bytes "$UB"
+          echo 6442450944 > /tmp/l9-guard-min; C0=$(cpu); T0=$(date +%s)
+          setsid bash -c "set -o pipefail; cd /l9vol && tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - /ckptsim/ckpt.tar.zst.part-" 2> out/11-save-stderr.txt & P=$!
+          sleep 1; ps -o pgid= -p $P | tr -d ' ' > /tmp/l9-guard-pgid
+          set +e; wait $P; RC=$?; set -e; rm -f /tmp/l9-guard-pgid
+          T1=$(date +%s); C1=$(cpu); AB=$(du -scB1 /ckptsim | tail -1 | cut -f1); ph savesim-end
+          { echo "exit $RC; wall $((T1 - T0)) s; system-wide busy CPU s $(( (C1 - C0) / $(getconf CLK_TCK) )); archive $AB B for $UB B logical; original artifact archive $(grep ^archive_bytes= out/measured.env | cut -d= -f2) B"; echo "watchdog: $(cat out/WATCHDOG-TRIPPED.txt 2>/dev/null || echo not tripped)"; } | tee out/11-save-measure.txt
+          rm -rf /ckptsim
+          if [ "$RC" = 0 ] && [ ! -s out/WATCHDOG-TRIPPED.txt ] && [ "$AB" -gt 0 ]; then E sim_archive_bytes "$AB"; E sim_ok 1; ms M15 PASS "save simulation completed; archive size accepted"
+          else E sim_ok 0; echo "partial_archive_bytes_DISCARDED=$AB" >> out/11-save-measure.txt; ms M15 FAIL "save simulation rc=$RC or watchdog tripped: archive size discarded, dependent projections UNKNOWN"; exit 1; fi
+      - name: 12 projection (UNKNOWN or INVALID, never zero, when inputs are missing)
+        if: always()
+        run: |
+          . /tmp/l9lib.sh; ph projection
+          python3 -I .github/l9/l9_project.py out/10-inventory.json out/measured.env out/phases.tsv out/monitor.tsv out/12-projection.txt || true
+          if grep -q "PROJECTION INVALID\|PROJECTION UNKNOWN" out/12-projection.txt; then ms M16 PARTIAL "see 12-projection.txt"; elif [ -s out/12-projection.txt ]; then ms M16 PASS "see 12-projection.txt"; else ms M16 FAIL "no projection output"; fi
+      - name: 13 milestone summary and report packaging (always)
+        if: always()
+        run: |
+          . /tmp/l9lib.sh; ph end; pt P8-end
+          pkill -f mon.sh || true
+          python3 -I .github/l9/l9_diag.py milestones out/milestones.tsv out/00-MILESTONES.txt
+          AV=$(df -B1 --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AV" -lt 1073741824 ] && [ -f /l9vol.img ]; then   # last resort: free THIS RUN's own loop image so the reports can be written (all measurements are already recorded)
+            echo "root nearly full ($AV B): unmounting and removing this run's own /l9vol.img so reports survive" | tee -a out/13-reclaim.txt
+            sudo umount /l9vol 2>/dev/null || sudo umount -l /l9vol 2>/dev/null || true; sudo rm -f /l9vol.img
+            python3 -I .github/l9/l9_diag.py milestones out/milestones.tsv out/00-MILESTONES.txt
+          fi
+          if [ "$AV" -gt 2147483648 ]; then zstd -q -3 --rm out/09-tar-meta.jsonl out/09-manifest.sha256 2>/dev/null || true; else echo "low disk: large report files left uncompressed"; fi
+          du -sh out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: l9-diag-${{ github.run_id }}
+          path: out/
+          retention-days: 30
+          compression-level: 1
