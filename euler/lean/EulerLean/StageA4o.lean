@@ -2523,7 +2523,7 @@ theorem ncard_Ik_Hn (h2 : (2 : ZMod p) ≠ 0) (xs ys : ZMod p) (hxy : xs ^ 2 + y
       push_cast
       ring
   rw [himg]
-  apply Set.ncard_image_of_injOn
+  apply Set.InjOn.ncard_image
   intro a _ b _ hab
   exact mul_left_cancel₀ hg0 hab
 
@@ -2589,7 +2589,7 @@ theorem count_pairs (h2 : (2 : ZMod p) ≠ 0) (xs ys : ZMod p) (hxy : xs ^ 2 + y
   rw [hrhs] at hdc
   rw [Finset.sum_ite] at hdc
   simp only [Finset.sum_const, smul_eq_mul] at hdc
-  have hsplit := Finset.filter_card_add_filter_neg_card_eq_card (s := S)
+  have hsplit := Finset.card_filter_add_card_filter_not (s := S)
     (fun x => Section74b.red p xs ys x = 0)
   have e1 : (Section75a.Hn (p * m)).ncard = S.card := by
     rw [← hcard]
@@ -2654,7 +2654,7 @@ theorem zero_count (h2 : (2 : ZMod p) ≠ 0) (xs ys : ZMod p) (hxy : xs ^ 2 + ys
         push_cast
         ring
     rw [himg]
-    apply Set.ncard_image_of_injOn
+    apply Set.InjOn.ncard_image
     intro a _ b _ hab
     exact smul_right_injective (Quaternion ℚ) hp hab
   · rw [if_neg hdv]
