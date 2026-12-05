@@ -1,0 +1,581 @@
+name: "Axiom RP certification (BTRFS recovery stage c1; same pins, build target and gate as axiom-rp-cert-staged.yml)"
+# Compressed-filesystem recovery stage. NOT a measurement run: it restores checkpoint artifact ${CKPT_ID} into a sparse zstd-compressed btrfs loop volume,
+# bind-mounts the restored Lake build directories at their ORIGINAL workspace paths (no Lake path or configuration change), checks reuse with Lake itself
+# (`lake build --no-build`), runs ONE bounded `lake build RPCert.SinglePrime RPCert.Axioms`, and archives the result in the SAME checkpoint format
+# (ckpt.tar.zst.part-*, COMPAT.txt, lake-manifest.json) so that axiom-rp-cert-staged.yml remains a working fallback and can resume from the successor.
+# Blocks marked CARRIED-OVER are byte-identical to axiom-rp-cert-staged.yml @ e206572 stage s1 (see carry-over-proof.txt); only their step conditions differ where noted.
+# This workflow never deletes, expires or modifies any GitHub artifact, uses no paid runner, and never changes pins, sources, build target, axiom list or gate logic.
+on:
+  workflow_dispatch:
+    inputs:
+      checkpoint_id:
+        description: "checkpoint artifact id to restore (digits only)"
+        required: false
+        default: "15868700081"
+      threads:
+        description: "LEAN_NUM_THREADS (default 2)"
+        required: false
+        default: "2"
+      build_seconds:
+        description: "hard build timeout in seconds (600-9000; default 6300 = 105 min, as in the staged workflow)"
+        required: false
+        default: "6300"
+      zstd_level:
+        description: "btrfs compress-force=zstd:N, one digit 1-9"
+        required: false
+        default: "1"
+  push:
+    branches:
+      - l9-cert-btrfs
+    paths:
+      - .github/workflows/axiom-rp-cert-btrfs.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: axiom-rp-cert-btrfs
+  cancel-in-progress: false
+env:
+  DEFAULT_CKPT_ID: "15868700081"
+  OTHER_ID: "15817860966"
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      ckpt: ${{ steps.v.outputs.ckpt }}
+      zl: ${{ steps.v.outputs.zl }}
+      bs: ${{ steps.v.outputs.bs }}
+    steps:
+      - id: v
+        env:
+          REF: ${{ github.ref_name }}
+          CK: ${{ inputs.checkpoint_id }}
+          ZLIN: ${{ inputs.zstd_level }}
+          BSIN: ${{ inputs.build_seconds }}
+        run: |
+          [ "$REF" = "l9-cert-btrfs" ] || { echo "refused: allowlist permits only branch l9-cert-btrfs (got '$REF')"; exit 1; }
+          CK="${CK:-$DEFAULT_CKPT_ID}"; case "$CK" in ''|*[!0-9]*) echo "invalid checkpoint_id '$CK'"; exit 1;; esac
+          ZL="${ZLIN:-1}"; case "$ZL" in [1-9]) ;; *) echo "invalid zstd_level '$ZL'"; exit 1;; esac
+          BS="${BSIN:-6300}"; case "$BS" in ''|*[!0-9]*) echo "invalid build_seconds '$BS'"; exit 1;; esac
+          [ "$BS" -ge 600 ] && [ "$BS" -le 9000 ] || { echo "build_seconds out of range 600-9000: $BS"; exit 1; }
+          echo "ckpt=$CK" >> "$GITHUB_OUTPUT"; echo "zl=$ZL" >> "$GITHUB_OUTPUT"; echo "bs=$BS" >> "$GITHUB_OUTPUT"
+  c1:
+    needs: guard
+    if: github.ref_name == 'l9-cert-btrfs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      LEAN_NUM_THREADS: ${{ inputs.threads || '2' }}
+      GH_TOKEN: ${{ github.token }}
+      STAGE: "b1"
+      CKPT_ID: ${{ needs.guard.outputs.ckpt }}
+      ZL: ${{ needs.guard.outputs.zl }}
+      BUILD_S: ${{ needs.guard.outputs.bs }}
+      MAX_OOD: "1500"
+      EARLY_GUARD_MIN: "30"       # early rebuild guard: armed for the first 30 minutes of the build unless the probe confirmed everything up to date
+      EARLY_GUARD_BUILT: "600"    # ... trips if more than this many .olean files were (re)written in the three restored build trees
+      EARLY_GUARD_FOREIGN: "25"   # ... or more than this many in any OTHER package build (mathlib and friends come from the cache and are never expected to be rebuilt)
+      RECL_THRESHOLD: "1073741824"
+    steps:
+      - uses: actions/checkout@v4
+      - name: C00 helpers and helper self-tests (mandatory)
+        run: |
+          mkdir -p out rep; : > rep/milestones.tsv; : > rep/measured.env; : > rep/df-points.tsv; : > rep/phases.tsv; : > rep/monitor.tsv
+          cat > /tmp/l9lib.sh <<'LIB'
+          ms() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$GITHUB_WORKSPACE/rep/milestones.tsv"; echo "MILESTONE $1 $2 $3"; }
+          E()  { echo "$1=$2" >> "$GITHUB_WORKSPACE/rep/measured.env"; }
+          ph() { printf '%s\t%s\n' "$(date +%s)" "$1" >> "$GITHUB_WORKSPACE/rep/phases.tsv"; }
+          pt() { read -r S U A < <(df -B1 --output=size,used,avail / | tail -1); printf '%s\t%s\t%s\t%s\n' "$1" "$S" "$U" "$A" >> "$GITHUB_WORKSPACE/rep/df-points.tsv"; echo "DF-POINT $1 size=$S used=$U avail=$A"; }
+          LIB
+          . /tmp/l9lib.sh; pt P0-start
+          python3 -I .github/l9/tests/test_l9.py T.test_digest T.test_empty_tar T.test_verify T.test_verify_failures > rep/00-selftest-diag.txt 2>&1 || { tail -30 rep/00-selftest-diag.txt; ms C00 FAIL "diagnostic-helper self-test failed"; exit 1; }
+          python3 -I .github/l9/tests/test_cert.py > rep/00-selftest-cert.txt 2>&1 || { tail -30 rep/00-selftest-cert.txt; ms C00 FAIL "cert-helper self-test failed"; exit 1; }
+          { bash .github/l9/tests/test_guard.sh && bash .github/l9/tests/test_guard_session.sh; } > rep/00-selftest-guard.txt 2>&1 || { cat rep/00-selftest-guard.txt; ms C00 FAIL "process-group or session self-test failed"; exit 1; }
+          bash -n .github/l9/l9_reclaim.sh || { ms C00 FAIL "l9_reclaim.sh has a syntax error"; exit 1; }
+          tail -n 3 rep/00-selftest-diag.txt rep/00-selftest-cert.txt; cat rep/00-selftest-guard.txt
+          ms C00 PASS "helper, parser and process-group self-tests passed"
+      # CARRIED-OVER (legacy s1 lines 48-62): free disk, then adaptive swap
+      - name: free disk, then swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          free -g; df -BG / | tail -1
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          echo "available GB: $AVAIL, swap GB: $SW"
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          SWT=$(free -g | awk '/^Swap/{print $2}'); echo "swap total GB: $SWT"; test "$SWT" -ge $((SW-1))
+          free -g
+          swapon --show; ls -la /l9swap.img 2>/dev/null || true
+          echo "== largest top-level directories that remain after the existing cleanup (measurement only, nothing is deleted)"
+          sudo du -xsh /usr/local/* /usr/share/* /opt/* /var/lib/* /var/cache/* /home/runner/* 2>/dev/null | sort -h | tail -15 || true
+      - name: C01 disk monitor and watchdog (session and process-group kill, 1 s poll, reserve is set per heavy step)
+        run: |
+          . /tmp/l9lib.sh
+          cat > mon.sh <<'MON'
+          #!/bin/bash
+          i=0
+          while true; do
+            read -r U A < <(df -B1 --output=used,avail / | tail -1)
+            if [ -f /tmp/l9-guard-pgid ]; then
+              MIN=$(cat /tmp/l9-guard-min 2>/dev/null || echo 8589934592)
+              if [ "$A" -lt "$MIN" ]; then
+                PG=$(cat /tmp/l9-guard-pgid)
+                echo "$(date +%s) WATCHDOG: root avail $A < reserve $MIN; killing session/process group $PG" >> rep/WATCHDOG-TRIPPED.txt
+                pkill -TERM -s "$PG" 2>/dev/null; kill -TERM -- -"$PG" 2>/dev/null; sleep 2; pkill -KILL -s "$PG" 2>/dev/null; kill -KILL -- -"$PG" 2>/dev/null; rm -f /tmp/l9-guard-pgid
+              fi
+            fi
+            if [ $((i % 5)) -eq 0 ]; then
+              IMG=0; [ -f /l9vol.img ] && IMG=$(( $(stat -c %b /l9vol.img) * 512 ))
+              read -r MU MA < <(free -m | awk '/^Mem/{print $3, $7}'); SU=$(free -m | awk '/^Swap/{print $3}')
+              printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$U" "$A" "$IMG" "$MU" "$MA" "$SU" >> rep/monitor.tsv
+            fi
+            i=$((i+1)); sleep 1
+          done
+          MON
+          chmod +x mon.sh; RUNNER_TRACKING_ID="" setsid nohup ./mon.sh >/dev/null 2>&1 &
+          sleep 3
+          if test -s rep/monitor.tsv; then echo "WATCHDOG=yes" >> "$GITHUB_ENV"; ms C01 PASS "monitor and watchdog running"; else ms C01 FAIL "monitor not running: no heavy step may start"; exit 1; fi
+          ph start
+      # CARRIED-OVER (legacy s1 lines 63-67): elan
+      - name: elan and zstd
+        run: |
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: C02 btrfs and tools (mandatory - a volume that cannot be created stops the run before any download)
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail
+          sudo apt-get install -y btrfs-progs >/dev/null 2>&1 || true
+          sudo modprobe btrfs 2>&1 || true
+          { grep -w btrfs /proc/filesystems && echo kernel-btrfs=yes || echo kernel-btrfs=no; for t in mkfs.btrfs zstd jq unzip findmnt; do command -v $t || echo "absent: $t"; done; uname -r; } > rep/02-tools.txt 2>&1
+          cat rep/02-tools.txt
+          if grep -qw btrfs /proc/filesystems && command -v mkfs.btrfs >/dev/null && command -v zstd >/dev/null && command -v jq >/dev/null && command -v unzip >/dev/null && command -v findmnt >/dev/null; then ms C02 PASS "kernel btrfs, mkfs.btrfs, zstd, jq, unzip, findmnt present"; else ms C02 FAIL "required tool or kernel btrfs absent"; exit 1; fi
+          pt P2-after-tools
+      # CARRIED-OVER (legacy s1 lines 68-76): compatibility key, computed before any checkpoint is fetched
+      - name: compatibility key (computed BEFORE any checkpoint is fetched)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          for p in dd91d581966c5c49e9b1221afe2530e326718dba 56a005855ea17e0b0958f73ec801ae140b0a1679; do grep -q "$p" rp-cert/lakefile.lean; done  # Stacks comes in via RamanujanPetersson and is asserted after resolve
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY (toolchain + three pins + lakefile + committed manifest if any + RPCert sources + schema)"
+      - name: C03 record compatibility key
+        run: |
+          . /tmp/l9lib.sh; ms C03 PASS "key ${L9_KEY} computed before any checkpoint is fetched"
+      - name: C04 sparse compressed btrfs volume (compression proven active before any data is written)
+        timeout-minutes: 10
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph mkfs; pt P3-before-image
+          sudo truncate -s 200G /l9vol.img; sudo mkfs.btrfs -q -f /l9vol.img || { ms C04 FAIL "mkfs.btrfs failed"; exit 1; }
+          read -r APP BLK < <(stat -c '%s %b' /l9vol.img); ALLOC=$((BLK * 512))
+          if [ "$ALLOC" -lt 2147483648 ] && [ "$APP" -ge 214748364800 ]; then echo "sparse: apparent $APP B, allocated $ALLOC B"; else ms C04 FAIL "image not sparse (apparent $APP, allocated $ALLOC)"; exit 1; fi
+          sudo mkdir -p /l9vol; sudo mount -o loop,compress-force=zstd:${ZL},noatime /l9vol.img /l9vol || { ms C04 FAIL "mount failed"; exit 1; }
+          sudo chown "$USER" /l9vol
+          grep ' /l9vol ' /proc/mounts | tee rep/04-mount.txt
+          grep -q "compress-force=zstd:${ZL}" rep/04-mount.txt || { ms C04 FAIL "compress option absent from mount"; exit 1; }
+          B0=$(( $(stat -c %b /l9vol.img) * 512 )); dd if=/dev/zero of=/l9vol/zero.bin bs=1M count=512 conv=fsync status=none; sync
+          B1=$(( $(stat -c %b /l9vol.img) * 512 )); rm -f /l9vol/zero.bin; sync
+          if [ $((B1 - B0)) -lt 134217728 ]; then ms C04 PASS "zstd:${ZL} active (512 MiB of zeros grew the image by $((B1 - B0)) B)"; else ms C04 FAIL "no compression effect: $((B1 - B0)) B"; exit 1; fi
+      - name: C05 Lake layout self-test (real pinned Lake on a 2-module throwaway project, restore + bind mount + incremental behaviour)
+        timeout-minutes: 15
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph layouttest
+          export PATH="$HOME/.elan/bin:$PATH"
+          T=$RUNNER_TEMP/l9probe; rm -rf "$T"; mkdir -p "$T"; cd "$T"
+          printf 'leanprover/lean4:v4.35.0\n' > lean-toolchain
+          printf 'name = "l9probe"\ndefaultTargets = ["B"]\n\n[[lean_lib]]\nname = "A"\n\n[[lean_lib]]\nname = "B"\n' > lakefile.toml
+          printf 'def a : Nat := 1\n' > A.lean; printf 'import A\ndef b : Nat := a + 1\n' > B.lean
+          L=$GITHUB_WORKSPACE/rep/05-layout-selftest.txt; : > "$L"
+          step() { echo "== $1" | tee -a "$L"; }
+          step "1 build from scratch";            lake build > build1.log 2>&1 || { cat build1.log >> "$L"; ms C05 FAIL "probe project did not build"; exit 1; }; tail -3 build1.log | tee -a "$L"
+          test -f .lake/build/lib/lean/A.olean && test -f .lake/build/lib/lean/B.olean || { ms C05 FAIL "probe outputs not at .lake/build/lib/lean"; exit 1; }
+          step "2 restore path exactly as the checkpoint is restored (tar | zstd | unzstd | tar as the runner user) onto the compressed volume"
+          tar -cf - .lake/build | zstd -T0 -3 -q | zstd -d -T0 | tar -x -C /l9vol; test -d /l9vol/.lake/build
+          step "3 replace the workspace directory by a bind mount of the volume directory at the SAME path"
+          rm -rf .lake/build; mkdir -p .lake/build; sudo mount --bind /l9vol/.lake/build .lake/build
+          test "$(findmnt -n -o FSTYPE -T .lake/build)" = btrfs || { ms C05 FAIL "bind mount does not resolve to btrfs"; exit 1; }
+          test "$(realpath .lake/build)" = "$T/.lake/build" || { ms C05 FAIL "path changed by mount (a symlink-like effect)"; exit 1; }
+          step "4 Lake must see the restored+mounted state as up to date (exit 0)"
+          RC=0; lake build --no-build > nb1.log 2>&1 || RC=$?; cat nb1.log >> "$L"; echo "rc=$RC" | tee -a "$L"
+          [ "$RC" = 0 ] || { ms C05 FAIL "restored+mounted state not up to date (rc $RC): the layout does not preserve Lake freshness"; exit 1; }
+          step "5 negative control: an edited source must make Lake report out-of-date (exit 3)"
+          printf '\n-- edited\n' >> B.lean
+          RC=0; lake build --no-build > nb2.log 2>&1 || RC=$?; cat nb2.log >> "$L"; echo "rc=$RC" | tee -a "$L"
+          [ "$RC" = 3 ] || { ms C05 FAIL "negative control gave rc $RC, expected 3: the probe could not detect staleness"; exit 1; }
+          step "6 incremental rebuild through the mount: only B is recompiled, writes land on the volume"
+          MA0=$(stat -c %Y /l9vol/.lake/build/lib/lean/A.olean); MB0=$(stat -c %Y /l9vol/.lake/build/lib/lean/B.olean); sleep 2
+          lake build > build2.log 2>&1 || { cat build2.log >> "$L"; ms C05 FAIL "rebuild through the mount failed"; exit 1; }; cat build2.log >> "$L"
+          MA1=$(stat -c %Y /l9vol/.lake/build/lib/lean/A.olean); MB1=$(stat -c %Y /l9vol/.lake/build/lib/lean/B.olean)
+          echo "A.olean mtime $MA0 -> $MA1; B.olean mtime $MB0 -> $MB1" | tee -a "$L"
+          [ "$MA1" = "$MA0" ] || { ms C05 FAIL "unchanged module A was rebuilt: reuse not working through the layout"; exit 1; }
+          [ "$MB1" -gt "$MB0" ] || { ms C05 FAIL "edited module B did not update on the volume"; exit 1; }
+          RC=0; lake build --no-build > nb3.log 2>&1 || RC=$?; [ "$RC" = 0 ] || { ms C05 FAIL "after rebuild not up to date (rc $RC)"; exit 1; }
+          ms C05 PASS "restore + bind mount preserve Lake freshness; negative control detects staleness; incremental rebuild reuses A, recompiles B, writes through the mount (details in 05-layout-selftest.txt)"
+          cd "$GITHUB_WORKSPACE"; { sudo umount "$T/.lake/build" && rm -rf "$T" /l9vol/.lake; } || echo "self-test cleanup incomplete (harmless: runner-local, discarded with the runner)"
+      - name: C06 download the named checkpoint artifact (digest and zip CRC enforced, read-only on GitHub)
+        timeout-minutes: 25
+        run: |
+          . /tmp/l9lib.sh; ph download; set -eo pipefail; mkdir -p ckpt
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$CKPT_ID" > rep/06-artifact-$CKPT_ID.json || { ms C06 FAIL "metadata for artifact $CKPT_ID unavailable"; exit 1; }
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$OTHER_ID" > rep/06-artifact-$OTHER_ID.json || echo "metadata for $OTHER_ID unavailable (optional: expiry record only)"
+          jq '{id,name,size_in_bytes,created_at,expires_at,expired,digest}' rep/06-artifact-$CKPT_ID.json
+          jq '{id,name,size_in_bytes,created_at,expires_at,expired,digest}' rep/06-artifact-$OTHER_ID.json || true
+          test "$(jq -r .expired rep/06-artifact-$CKPT_ID.json)" = "false" || { ms C06 FAIL "artifact expired or state unknown"; exit 1; }
+          case "$(jq -r .name rep/06-artifact-$CKPT_ID.json)" in "l9-ckpt-${L9_KEY}-"*) echo "artifact name carries the current compatibility key";; *) ms C06 FAIL "artifact name does not start with l9-ckpt-${L9_KEY}-"; exit 1;; esac
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$CKPT_ID/zip" > ckpt.zip || { ms C06 FAIL "download failed"; exit 1; }
+          set +e; python3 -I .github/l9/l9_diag.py digest ckpt.zip rep/06-artifact-$CKPT_ID.json | tee rep/06-digest.txt; RC=${PIPESTATUS[0]}; set -e
+          case "$RC" in 0) ms C06 PASS "digest matches (recomputed over the downloaded zip bytes)";; 4) ms C06 PARTIAL "API digest unavailable: integrity rests on zip CRC, zstd frames and the structure check";; *) ms C06 FAIL "digest mismatch: stopping"; exit 1;; esac
+          E archive_zip_bytes "$(stat -c %s ckpt.zip)"; stat -c %s ckpt.zip > ckpt-zip-bytes.txt
+          if unzip -tq ckpt.zip > rep/06-zip-crc.txt 2>&1; then ms C07 PASS "all zip member CRCs verified"; else ms C07 FAIL "zip CRC test failed"; exit 1; fi
+          unzip -q ckpt.zip -d ckpt || { ms C07 FAIL "unzip failed"; exit 1; }
+          rm -f ckpt.zip
+          ls -la ckpt; cat ckpt/COMPAT.txt | tee rep/06-compat.txt; cat ckpt/PROGRESS.txt 2>/dev/null | tee -a rep/06-compat.txt || true
+          ls ckpt/ckpt.tar.zst.part-* > /dev/null || { ms C06 FAIL "artifact contains no archive parts"; exit 1; }
+          E archive_bytes "$(stat -c %s ckpt/ckpt.tar.zst.part-* | awk '{s+=$1} END{print s+0}')"
+          python3 -I .github/l9/l9_diag.py frame "$(ls ckpt/ckpt.tar.zst.part-* | head -1)" | tee rep/06-zstd-frame.txt || { ms C06 FAIL "first part is not a zstd frame"; exit 1; }
+          pt P4-after-download
+      # CARRIED-OVER (legacy s1 lines 100-112): resolve (pinned manifest) and fetch Mathlib cache
+      - name: resolve (pinned manifest) and fetch Mathlib cache
+        working-directory: rp-cert
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          if [ -f ../ckpt/lake-manifest.json ]; then cp ../ckpt/lake-manifest.json lake-manifest.json; echo "using manifest from checkpoint"; else lake update; fi
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
+          test "$(cat ../rp-commit.txt)" = "dd91d581966c5c49e9b1221afe2530e326718dba"
+          test "$(cat ../mathlib-commit.txt)" = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+          test "$(cat ../stacks-commit.txt)" = "c496df0d9beea9deaeabcea8492605f9a0a2313b"
+      - name: C08 compatibility gate (CARRIED-OVER checks from legacy lines 119-124, now mandatory - no checkpoint without COMPAT.txt is restored)
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph compat
+          test -f ckpt/COMPAT.txt || { ms C08 FAIL "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { ms C08 FAIL "key mismatch"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { ms C08 FAIL "pin mismatch"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { ms C08 FAIL "manifest hash mismatch"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { ms C08 FAIL "source revision mismatch for $pk"; exit 1; }; done
+          ms C08 PASS "key, pins, manifest hash and three source revisions verified before restore"
+      - name: C09 guarded extraction onto the compressed volume, then C10 integrity (archive parts are retained until the layout is verified)
+        timeout-minutes: 60
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph extract
+          echo 8589934592 > /tmp/l9-guard-min; rm -f rep/WATCHDOG-TRIPPED.txt
+          setsid bash -c 'set -o pipefail; cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C /l9vol' 2> rep/09-extract-stderr.txt & P=$!
+          sleep 1; { ps -o pgid= -p $P | tr -d ' ' > /tmp/l9-guard-pgid; } || true
+          set +e; wait $P; RC=$?; set -e; rm -f /tmp/l9-guard-pgid; sync; ph extracted
+          if [ -s rep/WATCHDOG-TRIPPED.txt ]; then ms C09 FAIL "WATCHDOG stopped extraction: $(cat rep/WATCHDOG-TRIPPED.txt)"; exit 1; fi
+          [ "$RC" = 0 ] || { ms C09 FAIL "extraction exit $RC (see 09-extract-stderr.txt)"; exit 1; }
+          PHY=$(( $(stat -c %b /l9vol.img) * 512 )); LB=$(du -sB1 --apparent-size /l9vol | cut -f1); E vol_logical_bytes "$LB"; E vol_physical_bytes "$PHY"
+          pt P5-after-extract; ms C09 PASS "extracted; logical $LB B on $PHY B physical (ratio $(awk -v a=$LB -v b=$PHY 'BEGIN{printf "%.2f", a/b}'))"
+          ph integrity
+          cat ckpt/ckpt.tar.zst.part-* | zstd -t - > rep/10-zstd-test.txt 2>&1 || { ms C10 FAIL "zstd stream test failed"; exit 1; }
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | python3 -I .github/l9/l9_diag.py tarmeta rep/10-tar-meta.jsonl | tee rep/10-tarmeta.txt || { ms C10 FAIL "tar metadata pass failed"; exit 1; }
+          python3 -I .github/l9/l9_diag.py verify rep/10-tar-meta.jsonl /l9vol rep/10-structure.txt || { ms C10 FAIL "structure check failed (see 10-structure.txt)"; exit 1; }
+          ms C10 PASS "zstd frames decode; every archive entry matches the extracted tree (type, size, links, no extras); .olean magic checked"
+      - name: C11 bind mounts at the ORIGINAL Lake paths (mount points must hold no files, write-through proven, then the retained archive parts are released)
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph mounts
+          : > rep/11-mounts.txt
+          for rel in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do
+            src="/l9vol/$rel"; dst="$GITHUB_WORKSPACE/$rel"
+            mkdir -p "$src"                               # RPCert's own build dir is absent in the checkpoint: Lake will create its contents on the volume
+            [ ! -L "$dst" ] || { ms C11 FAIL "$rel is a symlink: refusing"; exit 1; }
+            if [ -e "$dst" ]; then [ -d "$dst" ] && [ -z "$(find "$dst" ! -type d -print -quit)" ] || { ms C11 FAIL "$rel contains files: refusing to mount over (and hide) them"; exit 1; }; else mkdir -p "$dst"; fi
+            sudo mount --bind "$src" "$dst"
+            [ "$(findmnt -n -o FSTYPE -T "$dst")" = btrfs ] || { ms C11 FAIL "$rel does not resolve to btrfs"; exit 1; }
+            [ "$(stat -c %d "$src")" = "$(stat -c %d "$dst")" ] || { ms C11 FAIL "$rel device id differs from the volume"; exit 1; }
+            [ "$(realpath "$dst")" = "$dst" ] || { ms C11 FAIL "$rel path changed by mounting"; exit 1; }
+            touch "$dst/.l9-mount-test" && [ -e "$src/.l9-mount-test" ] && rm -f "$dst/.l9-mount-test" && [ ! -e "$src/.l9-mount-test" ] || { ms C11 FAIL "$rel is not write-through"; exit 1; }
+            echo "$rel -> $src ($(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$dst"))" | tee -a rep/11-mounts.txt
+          done
+          [ -d rp-cert/.lake/packages/Stacks/.lake/build/lib ] || { ms C11 FAIL "restored Stacks build tree not visible at its Lake path"; exit 1; }
+          [ -d rp-cert/.lake/packages/RamanujanPetersson/.lake/build/lib ] || { ms C11 FAIL "restored RamanujanPetersson build tree not visible at its Lake path"; exit 1; }
+          ms C11 PASS "three build directories bind-mounted from the compressed volume at their original paths (rep/11-mounts.txt)"
+          rm -f ckpt/ckpt.tar.zst.part-*; pt P6-after-mounts   # runner-local copy only; the GitHub artifact is untouched
+      - name: C12 reuse probe - lake build --no-build (Lake's own freshness verdict, exit 3 = something to rebuild, stops before compile time if reuse is not established)
+        working-directory: rp-cert
+        timeout-minutes: 40
+        run: |
+          . /tmp/l9lib.sh; set -o pipefail; ph probe
+          RC=0; timeout -k 60 1800 lake build RPCert.SinglePrime RPCert.Axioms --no-build --no-ansi > ../rep/12-probe.log 2>&1 || RC=$?
+          tail -5 ../rep/12-probe.log; echo "probe rc=$RC"
+          python3 -I ../.github/l9/l9_cert.py lakecheck ../rep/12-probe.log "$RC" ../rep/12-probe.env
+          NOB=$(find .lake -name '*.trace.nobuild' 2>/dev/null | wc -l); echo "probe marker files written by Lake itself (.trace.nobuild): $NOB (Lake removes each when it rebuilds that target)" | tee -a ../rep/12-probe.log
+          if python3 -I ../.github/l9/l9_cert.py probegate ../rep/12-probe.env "$MAX_OOD" | tee ../rep/12-probegate.txt; then
+            if grep -q '^PROBE: every target is up to date' ../rep/12-probegate.txt; then ms C12 PASS "$(head -1 ../rep/12-probegate.txt)"; else ms C12 PARTIAL "$(head -1 ../rep/12-probegate.txt)"; fi   # anything but a confirmed up-to-date state runs the build with the early rebuild guard armed
+          else ms C12 FAIL "$(head -1 ../rep/12-probegate.txt)"; exit 1; fi
+          pt P7-after-probe
+      # CARRIED-OVER (legacy s1 lines 132-137): hygiene grep
+      - name: hygiene grep (Axiom sources; Challenge placeholder excluded)
+        id: hygiene
+        working-directory: rp-cert/.lake/packages/RamanujanPetersson
+        run: |
+          if grep -rnE "^\s*(axiom|unsafe)\b|native_decide|implemented_by" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-forbidden.txt; then echo "forbidden construct found"; head -20 ../../../../hygiene-forbidden.txt; exit 1; fi
+          grep -rn "sorry" RamanujanPetersson Solution TauCeti --include=*.lean > ../../../../hygiene-sorry.txt || true
+          wc -l ../../../../hygiene-sorry.txt
+      - name: C14 bounded build (one `lake build RPCert.SinglePrime RPCert.Axioms`, disk watchdog stops it before the archive could no longer be written, 5-minute monitor in the live log)
+        id: build
+        working-directory: rp-cert
+        run: |
+          set +e
+          . /tmp/l9lib.sh; ph build
+          nproc; free -g; df -h / | tail -1
+          PREV=$(cat ../ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          echo $(( NEED + 2147483648 )) > /tmp/l9-guard-min; rm -f ../rep/WATCHDOG-TRIPPED.txt ../STOPPED_BY_TIMEOUT
+          echo "watchdog reserve: stop the build if root avail < $(cat /tmp/l9-guard-min) B (archive need ~$NEED B + 2 GiB)"
+          : > ../monitor-s${STAGE}.log
+          (
+            while true; do
+              sleep 300
+              M="MON $(date -u +%T) | $(free -m | awk '/^Mem/{printf "mem used %dM avail %dM", $3, $7} /^Swap/{printf " | swap used %dM of %dM", $3, $2}') | disk $(df -BG --output=used,avail / | tail -1 | tr -s ' ') | image $(( $(stat -c %b /l9vol.img) * 512 / 1073741824 ))G | top-rss $(ps -eo rss,comm --sort=-rss | awk 'NR==2{printf "%s %dMB", $2, $1/1024}') | last: $(tail -n 2 ../build-s${STAGE}.log 2>/dev/null | tr '\n' ' ' | cut -c1-220)"
+              echo "$M"; echo "$M" >> ../monitor-s${STAGE}.log
+            done
+          ) &
+          MONPID=$!
+          GUARD=$(sed -n 's/^probe_guard=//p' ../rep/12-probe.env | head -1); GUARD=${GUARD:-ARM}   # no probe record = armed
+          rm -f ../rep/EARLY-GUARD-TRIPPED.txt /tmp/l9-build-sid; touch /tmp/l9-build-marker; sleep 1
+          T0=$(date +%s)
+          setsid bash -c "timeout -k 120 ${BUILD_S} lake build RPCert.SinglePrime RPCert.Axioms --no-ansi > ../build-s${STAGE}.log 2>&1; echo \$? > ../build-rc.txt" & P=$!
+          sleep 2; { ps -o pgid= -p $P | tr -d ' ' > /tmp/l9-guard-pgid; } || true
+          SIDV=$(ps -o sid= -p $P 2>/dev/null | tr -d ' '); echo "${SIDV:-$P}" > /tmp/l9-build-sid; cp /tmp/l9-build-sid ../rep/14-build-sid.txt   # the whole build session is recorded: the save step must prove it is gone
+          if [ "$GUARD" = ARM ]; then
+            echo "early rebuild guard ARMED for ${EARLY_GUARD_MIN} min (probe could not confirm reuse): trips at > ${EARLY_GUARD_BUILT} new .olean files in the restored trees or > ${EARLY_GUARD_FOREIGN} in other packages" | tee ../rep/14-guard.txt
+            ( END=$(( $(date +%s) + EARLY_GUARD_MIN * 60 ))
+              while [ "$(date +%s)" -lt "$END" ] && kill -0 $P 2>/dev/null; do
+                NB=$(find "$PWD/.lake/build" "$PWD/.lake/packages/Stacks/.lake/build" "$PWD/.lake/packages/RamanujanPetersson/.lake/build" -name '*.olean' -newer /tmp/l9-build-marker 2>/dev/null | wc -l)
+                NF=$(find "$PWD/.lake/packages" -path '*/.lake/build/*' -name '*.olean' -newer /tmp/l9-build-marker ! -path '*/packages/Stacks/*' ! -path '*/packages/RamanujanPetersson/*' 2>/dev/null | wc -l)
+                if [ "$NB" -gt "$EARLY_GUARD_BUILT" ] || [ "$NF" -gt "$EARLY_GUARD_FOREIGN" ]; then
+                  echo "$(date +%s) EARLY GUARD: $NB new oleans in restored trees (limit $EARLY_GUARD_BUILT), $NF in other packages (limit $EARLY_GUARD_FOREIGN): extensive rebuilding, stopping the build session" > ../rep/EARLY-GUARD-TRIPPED.txt
+                  S=$(cat /tmp/l9-build-sid); pkill -TERM -s "$S" 2>/dev/null; kill -TERM -- -"$S" 2>/dev/null; sleep 5; pkill -KILL -s "$S" 2>/dev/null; kill -KILL -- -"$S" 2>/dev/null
+                  break
+                fi
+                sleep 20
+              done ) & GPID=$!
+          else echo "early rebuild guard OFF: the probe confirmed every target up to date" | tee ../rep/14-guard.txt; GPID=""; fi
+          wait $P; rm -f /tmp/l9-guard-pgid; [ -z "$GPID" ] || kill $GPID 2>/dev/null
+          rc=$(cat ../build-rc.txt 2>/dev/null || echo 255); T1=$(date +%s)
+          pkill -P $MONPID 2>/dev/null; kill $MONPID 2>/dev/null
+          echo "== after compilation (rc=$rc, wall $((T1 - T0)) s)"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show
+          du -sh .lake/build .lake/packages/Stacks/.lake/build .lake/packages/RamanujanPetersson/.lake/build 2>/dev/null || true
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|killed process" | tail -5 || true
+          echo "lake build rc=$rc"
+          tail -5 ../build-s${STAGE}.log
+          BUILT=$(grep -cE "Built |✔ \[" ../build-s${STAGE}.log)
+          python3 -I ../.github/l9/l9_cert.py buildstats ../build-s${STAGE}.log ../rep/14-buildstats.env
+          echo "stage ${STAGE}: rc=$rc, built-lines=$BUILT, wall=$((T1 - T0))s, $(date -u +%FT%TZ)" >> ../PROGRESS.txt
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 0 ]; then echo "done=true" >> "$GITHUB_OUTPUT"; ms C14 PASS "lake build completed (rc 0) in $((T1 - T0)) s"; exit 0; fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+          if [ -s ../rep/EARLY-GUARD-TRIPPED.txt ]; then ms C14 PARTIAL "early rebuild guard tripped (rc $rc): reuse of the restored state is NOT established, the build was stopped; the consistent state is still archived. $(cut -d' ' -f3- ../rep/EARLY-GUARD-TRIPPED.txt)"; exit 0; fi
+          if [ -s ../rep/WATCHDOG-TRIPPED.txt ]; then ms C14 PARTIAL "stopped by the disk watchdog (rc $rc); checkpoint and continue"; exit 0; fi
+          if { [ "$rc" = 124 ] || [ "$rc" = 137 ]; } && [ $((T1 - T0)) -ge $((BUILD_S - 10)) ]; then touch ../STOPPED_BY_TIMEOUT; ms C14 PARTIAL "hard timeout ${BUILD_S}s (rc $rc): checkpoint and continue in the next stage"; exit 0; fi
+          grep -nE "error|✖|Killed|out of memory" ../build-s${STAGE}.log | head -30
+          ms C14 FAIL "lake build rc=$rc: the failure is recorded, progress is still archived"; exit $rc
+      - name: C15 save checkpoint (same format as the staged workflow), C16 verify the archive, C17 record success BEFORE any other action
+        id: save
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph save
+          echo "saved=false" >> "$GITHUB_OUTPUT"
+          m() { echo "== $1"; df -h / | tail -1; free -m | sed -n '1,3p'; swapon --show; }
+          m "before checkpoint creation"
+          for rel in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do
+            mountpoint -q "$GITHUB_WORKSPACE/$rel" || { ms C15 FAIL "$rel is not a mount point: nothing safe to archive (the failure happened before the volume layout existed)"; exit 1; }
+          done
+          SWAPF=/l9swap.img   # the only swap file this workflow creates (see "free disk, then swap"); nothing else is touched
+          # QUIESCENCE: the whole build session and everything holding the three build trees must be gone BEFORE any byte is archived. Names alone are not enough.
+          SIDV=$(cat /tmp/l9-build-sid 2>/dev/null || echo -1); : > rep/15-quiesce.txt
+          MPATHS="$GITHUB_WORKSPACE/rp-cert/.lake/build $GITHUB_WORKSPACE/rp-cert/.lake/packages/Stacks/.lake/build $GITHUB_WORKSPACE/rp-cert/.lake/packages/RamanujanPetersson/.lake/build"
+          survivors() { python3 -I .github/l9/l9_cert.py survivors "$SIDV" $MPATHS; }
+          pids_of() { awk -F'\t' '{print $1}'; }
+          for round in 1 2 3; do
+            if SV=$(survivors); then break; fi
+            echo "quiesce round $round: live processes of the build session or holding the build trees:"; echo "$SV"; { echo "round $round survivors:"; echo "$SV"; } >> rep/15-quiesce.txt
+            kill -TERM $(echo "$SV" | pids_of) 2>/dev/null || true; [ "$SIDV" -gt 0 ] 2>/dev/null && { pkill -TERM -s "$SIDV" 2>/dev/null || true; }
+            sleep 10
+            if SV=$(survivors); then break; fi
+            kill -KILL $(echo "$SV" | pids_of) 2>/dev/null || true; [ "$SIDV" -gt 0 ] 2>/dev/null && { pkill -KILL -s "$SIDV" 2>/dev/null || true; }
+            sleep 5
+          done
+          STOPPED=1; SV=""; if SV=$(survivors); then :; else STOPPED=0; fi
+          { echo "session=$SIDV quiescent=$STOPPED"; echo "$SV"; } >> rep/15-quiesce.txt
+          if [ "$STOPPED" != 1 ]; then
+            echo "$SV"; ms C15 FAIL "build processes survive (see rep/15-quiesce.txt): no checkpoint is created from a tree that may still change, nothing is published as verified"; exit 1
+          fi
+          echo "quiescent: no live process in build session $SIDV, none holding the build trees, no lean/lake of this user"
+          PREV=$(cat ckpt-zip-bytes.txt 2>/dev/null || echo 0)
+          NEED=$(( PREV + PREV/6 + 1073741824 )); if [ "$PREV" -lt 1000000000 ]; then NEED=8000000000; fi
+          avail() { df -B1 --output=avail / | tail -1 | tr -dc 0-9; }
+          echo "free-space check: need about $NEED bytes for the new archive, have $(avail)"
+          if [ "$(avail)" -lt "$NEED" ]; then
+            echo "not enough free space: trying to release only this workflow's swap file $SWAPF"
+            if [ "$STOPPED" != 1 ]; then
+              echo "compiler still running: swap NOT touched"
+            elif ! swapon --show=NAME --noheadings | grep -qx "$SWAPF"; then
+              echo "$SWAPF is not an active swap file here: nothing to release"
+            else
+              SU=$(free -m | awk '/^Swap/{print $3}'); MA=$(free -m | awk '/^Mem/{print $7}')
+              echo "swap used ${SU}M, memory available ${MA}M"
+              if [ "$SU" -lt $(( MA - 2048 )) ]; then
+                if sudo swapoff "$SWAPF"; then sudo rm -f "$SWAPF"; echo "released $SWAPF"; else echo "swapoff FAILED: $SWAPF kept"; fi
+              else
+                echo "swap in use is too large for the free memory: $SWAPF kept"
+              fi
+            fi
+            m "after swap handling"
+          fi
+          if [ "$(avail)" -lt "$NEED" ]; then
+            ms C15 FAIL "still not enough free space ($(avail) < $NEED); refusing to start an archive that would fill the disk"; exit 1
+          fi
+          mkdir -p out
+          paths=""
+          for d in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do [ -d "$d" ] && paths="$paths $d"; done
+          UB=$(du -scB1 --apparent-size $paths | tail -1 | cut -f1) || UB=0
+          if [ -f rep/WATCHDOG-TRIPPED.txt ]; then mv rep/WATCHDOG-TRIPPED.txt rep/WATCHDOG-TRIPPED-build.txt; fi   # keep the build-phase record
+          echo 2147483648 > /tmp/l9-guard-min; T0=$(date +%s)
+          setsid bash -c "set -o pipefail; tar -cf - $paths | zstd -T0 -3 -q | split -b 1500M -d - out/ckpt.tar.zst.part-" 2> rep/15-save-stderr.txt & P=$!
+          sleep 1; { ps -o pgid= -p $P | tr -d ' ' > /tmp/l9-guard-pgid; } || true
+          set +e; wait $P; RC=$?; set -e; rm -f /tmp/l9-guard-pgid; T1=$(date +%s)
+          AB=$(du -scB1 out | tail -1 | cut -f1)
+          echo "save: exit $RC; wall $((T1 - T0)) s; archive $AB B for $UB B logical; watchdog: $(cat rep/WATCHDOG-TRIPPED.txt 2>/dev/null || echo not tripped)" | tee rep/15-save-measure.txt
+          if [ "$RC" != 0 ] || [ -s rep/WATCHDOG-TRIPPED.txt ] || ! ls out/ckpt.tar.zst.part-* >/dev/null 2>&1; then ms C15 FAIL "archive creation rc=$RC or watchdog tripped"; exit 1; fi
+          ms C15 PASS "archive written: $AB B for $UB B logical in $((T1 - T0)) s"
+          m "after checkpoint creation"
+          # C16: the archive is verified against the live tree BEFORE it may be published under a checkpoint name
+          VOK=1
+          cat out/ckpt.tar.zst.part-* | zstd -t - > rep/16-zstd-test.txt 2>&1 || VOK=0
+          cat out/ckpt.tar.zst.part-* | zstd -d -T0 | python3 -I .github/l9/l9_diag.py tarmeta rep/16-tar-meta.jsonl > rep/16-tarmeta.txt 2>&1 || VOK=0
+          python3 -I .github/l9/l9_diag.py verify rep/16-tar-meta.jsonl "$GITHUB_WORKSPACE" rep/16-structure.txt > /dev/null 2>&1 || VOK=0
+          # content verification (byte-for-byte by sha256, streamed): every regular file of the archive against the live tree; zstd -t and tarmeta above are only integrity and STRUCTURE
+          ( cat out/ckpt.tar.zst.part-* | zstd -d -T0 | timeout 3000 python3 -I .github/l9/l9_cert.py hashtar rep/16-hash-archive.jsonl > rep/16-hash-archive.txt 2>&1 ) & HA=$!
+          ( timeout 3000 python3 -I .github/l9/l9_cert.py hashtree "$GITHUB_WORKSPACE" rep/16-hash-live.jsonl $paths > rep/16-hash-live.txt 2>&1 ) & HL=$!
+          wait $HA || { VOK=0; echo "hashing the archive stream failed"; }; wait $HL || { VOK=0; echo "hashing the live tree failed"; }
+          python3 -I .github/l9/l9_cert.py cmphash rep/16-hash-archive.jsonl rep/16-hash-live.jsonl rep/16-content-verify.txt > /dev/null 2>&1 || VOK=0
+          cp rp-cert/lake-manifest.json out/
+          { echo "key=${L9_KEY}"; echo "pins=$(cat rp-cert-pins.txt)"; echo "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)"; for pk in RamanujanPetersson mathlib Stacks; do echo "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)"; done; echo "stage=${STAGE}"; echo "layout=btrfs-bind-v1"; echo "restored_from=${CKPT_ID}"; } > out/COMPAT.txt
+          cat ckpt/PROGRESS.txt 2>/dev/null | cat - PROGRESS.txt > out/PROGRESS.txt 2>/dev/null || cp PROGRESS.txt out/ 2>/dev/null || true
+          cp monitor-s*.log out/ 2>/dev/null || true
+          ( cd out && sha256sum ckpt.tar.zst.part-* > PARTS.sha256 )
+          if [ "$VOK" = 1 ]; then
+            echo "saved=true" >> "$GITHUB_OUTPUT"                                  # C17: recorded here, before du/ls/anything else can fail
+            { echo "SAVE OK $(date -u +%FT%TZ) run ${GITHUB_RUN_ID} archive_bytes=$AB logical_bytes=$UB restored_from=${CKPT_ID}"; cat out/PARTS.sha256; } > rep/SAVE-OK.txt
+            ms C16 PASS "archive verified against the live tree: zstd integrity, structure, olean magic, and sha256 of every regular file ($(head -1 rep/16-content-verify.txt))"; ms C17 PASS "save recorded (rep/SAVE-OK.txt, step output saved=true) before any cleanup"
+          else
+            ms C16 FAIL "archive did NOT verify (see 16-*.txt, 16-content-verify.txt): it will be published only under a non-checkpoint name"; exit 1
+          fi
+          du -sh out || true; ls -la out || true
+      - uses: actions/upload-artifact@v4
+        name: C18 upload successor checkpoint (only if the saved archive verified)
+        id: upload_ckpt
+        if: always() && steps.save.outputs.saved == 'true'
+        with:
+          name: l9-ckpt-${{ env.L9_KEY }}-${{ github.run_id }}-b1
+          path: out
+          compression-level: 0
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        name: C18b emergency - unverified archive kept under a name the staged workflow will NOT treat as a checkpoint
+        if: always() && steps.save.outcome == 'failure' && hashFiles('out/COMPAT.txt') != ''
+        with:
+          name: l9-UNVERIFIED-${{ env.L9_KEY }}-${{ github.run_id }}-b1
+          path: out
+          compression-level: 0
+          retention-days: 14
+      - name: C18c record the ACTUAL upload outcome (a locally verified archive is not a published checkpoint)
+        if: always() && steps.save.outputs.saved == 'true'
+        run: |
+          . /tmp/l9lib.sh
+          OUT="${{ steps.upload_ckpt.outcome }}"; AID="${{ steps.upload_ckpt.outputs.artifact-id }}"; DG="${{ steps.upload_ckpt.outputs.artifact-digest }}"; URL="${{ steps.upload_ckpt.outputs.artifact-url }}"
+          { echo "upload_step_outcome=$OUT"; echo "artifact_name=l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-b1"; echo "artifact_id=${AID:-unavailable}"; echo "artifact_digest=${DG:-unavailable}"; echo "artifact_url=${URL:-unavailable}"; } > rep/18-upload.txt; cat rep/18-upload.txt
+          if [ "$OUT" = success ]; then ms C18 PASS "successor checkpoint l9-ckpt-${L9_KEY}-${GITHUB_RUN_ID}-b1 published (artifact id ${AID:-unavailable}, digest ${DG:-unavailable}; restorable by axiom-rp-cert-staged.yml: same format)"
+          else ms C18 FAIL "the verified archive exists on the runner only: upload step outcome is '$OUT', so NO checkpoint was published (the run is red)"; fi
+      # CARRIED-OVER gate (legacy s1 lines 228-262). Only the step condition changes: always() so that a post-build save problem can never hide a completed certification; the receipt is produced only if the gate succeeded.
+      - name: axiom receipts
+        id: receipts
+        if: always() && steps.build.outputs.done == 'true'
+        working-directory: rp-cert
+        run: |
+          set -o pipefail
+          lake env lean RPCert/Axioms.lean 2>&1 | tee ../axioms.out
+      - name: axiom gate
+        id: gate
+        if: always() && steps.build.outputs.done == 'true' && steps.receipts.outcome == 'success'
+        run: |
+          python3 - <<'PY'
+          import re
+          allowed={"propext","Classical.choice","Quot.sound"}
+          txt=open("axioms.out").read()
+          rows=re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",txt)
+          print(len(rows),"declarations")
+          assert len(rows)==9,"expected 9 declaration receipts"
+          expected={"norm_coeff_le_of_five_le","norm_coeff_le","ramanujan_petersson","exists_restrict","even_of_ne_zero","ne_zero_of_coeff_one","RPCert.norm_coeff_le_single","singlePrimeRP_weight2","singlePrimeRP_certified"}
+          short=lambda x:x.split(".")[-1]
+          assert {short(x) for x in expected}=={short(n) for n,_ in rows},("declaration set mismatch",sorted(n for n,_ in rows))
+          assert not re.search(r"(?m)^.*error",txt),"errors in axioms.out"
+          bad=[]
+          for n,a in rows:
+              s={x.strip() for x in a.split(",") if x.strip()}
+              if not s<=allowed: bad.append((n,s-allowed))
+          assert "sorryAx" not in txt
+          assert not bad,bad
+          print("all 9 declarations use only standard axioms")
+          PY
+      # NOT carried over (legacy lines 256-262 tolerated missing receipt files with `cp ... || true`): every mandatory file must exist or the step fails
+      - name: receipt (certification receipt; runs only if the axiom receipts AND the axiom gate succeeded; every mandatory file must be present)
+        id: receipt
+        if: always() && steps.build.outputs.done == 'true' && steps.receipts.outcome == 'success' && steps.gate.outcome == 'success'
+        run: |
+          . /tmp/l9lib.sh; set -e
+          rm -rf receipt-rp; mkdir -p receipt-rp; MISSING=""
+          for f in "build-s${STAGE}.log" axioms.out PROGRESS.txt rp-commit.txt mathlib-commit.txt stacks-commit.txt hygiene-forbidden.txt hygiene-sorry.txt rp-cert/lake-manifest.json rp-cert/lakefile.lean; do
+            if [ -e "$f" ]; then cp -f "$f" receipt-rp/; else MISSING="$MISSING $f"; fi
+          done
+          [ -s axioms.out ] || MISSING="$MISSING axioms.out(empty)"
+          if ls rp-cert/RPCert/*.lean >/dev/null 2>&1; then cp -f rp-cert/RPCert/*.lean receipt-rp/; else MISSING="$MISSING rp-cert/RPCert/*.lean"; fi
+          if [ -n "$MISSING" ]; then echo "MANDATORY RECEIPT FILES MISSING:$MISSING" | tee rep/19-receipt-missing.txt; exit 1; fi
+          (cd receipt-rp && sha256sum * > SHA256SUMS.txt); ls receipt-rp | wc -l
+      - uses: actions/upload-artifact@v4
+        name: receipt upload (only after the receipt step succeeded)
+        id: receipt_upload
+        if: always() && steps.build.outputs.done == 'true' && steps.receipts.outcome == 'success' && steps.gate.outcome == 'success' && steps.receipt.outcome == 'success'
+        with:
+          name: receipt-axiom-rp-btrfs-${{ github.sha }}
+          path: receipt-rp
+          if-no-files-found: error
+          retention-days: 90
+      - name: C19 gate record and report packaging (always, emergency report preservation)
+        if: always()
+        run: |
+          . /tmp/l9lib.sh; ph end; pt P8-end
+          pkill -f mon.sh || true
+          RECL_SAVED="${{ steps.save.outputs.saved }}" RECL_UPLOADED="${{ steps.upload_ckpt.outcome }}" bash .github/l9/l9_reclaim.sh rep/19-reclaim.txt || true   # safe release of this run's own storage; reports measured space; see the script header for the loss policy
+          case "${{ steps.hygiene.outcome }}" in success) ms C13 PASS "hygiene grep (carried-over) passed";; skipped) ms C13 NOT-RUN "not reached";; *) ms C13 FAIL "hygiene grep failed";; esac
+          RR="${{ steps.receipts.outcome }}"; GG="${{ steps.gate.outcome }}"; RC_="${{ steps.receipt.outcome }}"; RU="${{ steps.receipt_upload.outcome }}"
+          if [ "${{ steps.build.outputs.done }}" != "true" ]; then ms C19 NOT-RUN "build not complete: no certification claim"
+          elif [ "$RR" = success ] && [ "$GG" = success ] && [ "$RC_" = success ] && [ "$RU" = success ]; then ms C19 PASS "build rc 0; axiom receipts, the carried-over gate (9 declarations, standard axioms only) and the certification receipt publication all succeeded"
+          elif [ "$RR" = success ] && [ "$GG" = success ]; then ms C19 PARTIAL "axiom receipts and gate succeeded but the certification receipt was not produced/published (receipt=$RC_ upload=$RU): no certification receipt exists"
+          else ms C19 FAIL "build rc 0 but receipts=$RR gate=$GG: NOT certified"; fi
+          cp -f build-s*.log monitor-s*.log PROGRESS.txt rep/ 2>/dev/null || true
+          python3 -I .github/l9/l9_cert.py milestones rep/milestones.tsv rep/00-MILESTONES.txt
+          if [ -f rep/RECLAIM-LOSS.txt ]; then echo "!! RECLAIM LOSS: unarchived build progress on the loop volume was discarded to write the reports (rep/19-reclaim.txt)" >> rep/00-MILESTONES.txt; fi
+          AV=$(df -B1 --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AV" -gt 2147483648 ]; then zstd -q -3 --rm rep/10-tar-meta.jsonl rep/16-tar-meta.jsonl rep/build-s*.log 2>/dev/null || true; fi
+          du -sh rep || true
+      - uses: actions/upload-artifact@v4
+        name: C19b upload reports (always)
+        if: always()
+        with:
+          name: l9-btrfs-reports-${{ github.run_id }}
+          path: rep/
+          retention-days: 30
+          compression-level: 1
