@@ -4,6 +4,8 @@ name: L10a Euler chain port to Lean 4.35 / Mathlib 56a00585 (isolated, strict ga
 # No statement may change: FullLevelEuler.lean must keep sha256 7cbb7a18... ; any source edit needed for 4.35 is a NEW commit, reported, never silent.
 # Revision 2 (after run 47488281852 failed in StageA4o on two Mathlib API renames): the only permitted source edits are the five
 # proof-term lines (3 in StageA4o, 2 in Stage83cut) enumerated in .github/scripts/l10a_stmt_guard.py (fails closed on anything else, incl. any declaration header).
+# Revision 3 (after run 47491185617: 34 PASS / 2 FAIL / 13 BLOCKED, all four errors one Mathlib API rename): three more proof-term lines
+# (Stage83cut 990 and 2087, EDc0 280: Finset.prod_le_prod -> Finset.prod_le_prod₀) bring the cumulative set to EIGHT, enumerated in the guard.
 # The build step first runs a dependency-aware DIAGNOSTIC (PASS/FAIL/BLOCKED per module, not a certification), and only if all 49 PASS
 # does the unchanged strict build + gate run. Exit codes are captured explicitly (no blanket set +e) and the nonzero status is preserved.
 # lake-manifest.json is regenerated in CI by `lake update mathlib` (no local toolchain); the resolved revisions are asserted and uploaded.
@@ -60,7 +62,7 @@ jobs:
       - name: Static preflight on the new module
         run: |
           set -euo pipefail
-          # source identity with the Milestone 2 head a3bec94: the only difference under EulerLean/ and agents/ is the five allowed proof-term lines (3 StageA4o, 2 Stage83cut)
+          # source identity with the Milestone 2 head a3bec94: the only difference under EulerLean/ and agents/ is the eight allowed proof-term lines (3 StageA4o, 4 Stage83cut, 1 EDc0)
           BASE=a3bec94d3553035578efe8d511a0d610d7314fef
           git cat-file -e "$BASE^{commit}"
           ( cd "$GITHUB_WORKSPACE" && python3 .github/scripts/l10a_stmt_guard.py "$BASE" ) | tee -a "$GITHUB_STEP_SUMMARY"
