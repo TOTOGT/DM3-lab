@@ -2,6 +2,10 @@ name: L10a Euler chain port to Lean 4.35 / Mathlib 56a00585 (isolated, strict ga
 # L10a: SAME 49-module chain, SAME four declarations, SAME gate as euler-fulllevel-euler.yml (sha256 1672f348..., run 45907502966),
 # rebuilt on the pins of the certified L9 work (Lean v4.35.0, Mathlib 56a005855ea17e0b0958f73ec801ae140b0a1679).
 # No statement may change: FullLevelEuler.lean must keep sha256 7cbb7a18... ; any source edit needed for 4.35 is a NEW commit, reported, never silent.
+# Revision 2 (after run 47488281852 failed in StageA4o on two Mathlib API renames): the only permitted source edits are the five
+# proof-term lines (3 in StageA4o, 2 in Stage83cut) enumerated in .github/scripts/l10a_stmt_guard.py (fails closed on anything else, incl. any declaration header).
+# The build step first runs a dependency-aware DIAGNOSTIC (PASS/FAIL/BLOCKED per module, not a certification), and only if all 49 PASS
+# does the unchanged strict build + gate run. Exit codes are captured explicitly (no blanket set +e) and the nonzero status is preserved.
 # lake-manifest.json is regenerated in CI by `lake update mathlib` (no local toolchain); the resolved revisions are asserted and uploaded.
 # Isolated task. Builds the 49-module chain ending in FullLevelEuler strictly sequentially with agents/build_cached.py (unchanged).
 # The final module is ALWAYS compiled in this run (its cache entry is deleted before the build and the report must show cache_hit=false),
@@ -29,6 +33,8 @@ jobs:
         working-directory: euler/lean
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install Lean
         run: |
           set -euo pipefail
@@ -54,8 +60,10 @@ jobs:
       - name: Static preflight on the new module
         run: |
           set -euo pipefail
-          # source-tree identity with the Milestone 2 head a3bec94 (git tree hashes; any edit to any module or agent script fails here, before the build)
-          test "$(git rev-parse HEAD:euler/lean/EulerLean)" = "52f465fc10a8b26b466ea9910b65b0ddd3becdb5"
+          # source identity with the Milestone 2 head a3bec94: the only difference under EulerLean/ and agents/ is the five allowed proof-term lines (3 StageA4o, 2 Stage83cut)
+          BASE=a3bec94d3553035578efe8d511a0d610d7314fef
+          git cat-file -e "$BASE^{commit}"
+          ( cd "$GITHUB_WORKSPACE" && python3 .github/scripts/l10a_stmt_guard.py "$BASE" ) | tee -a "$GITHUB_STEP_SUMMARY"
           test "$(git rev-parse HEAD:euler/lean/agents)" = "f77595db7d2c79bec5aadbc8ac6bd72e438051bc"
           f=EulerLean/ED/FullLevelEuler.lean
           test -s "$f"
@@ -93,10 +101,13 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print("key=" + plan["modules"][-1]["key"], file=out)
           PYTHON
-      - uses: actions/cache@v4
+      # cache: restore by prefix; saved ALSO after a failed run (always()) so passing modules are not recompiled on the next cycle.
+      # Entries are only ever written for modules that compiled successfully, are keyed by source+pins+imports, and are sha256-verified on use.
+      - uses: actions/cache/restore@v4
+        id: modcache
         with:
           path: euler/lean/.ci-module-cache
-          key: euler-l10a-v1-${{ runner.os }}-${{ hashFiles('euler/lean/lean-toolchain','euler/lean/lake-manifest.json','euler/lean/lakefile.toml','euler/lean/agents/build_cached.py') }}-${{ steps.plan.outputs.key }}
+          key: euler-l10a-v1-${{ runner.os }}-${{ hashFiles('euler/lean/lean-toolchain','euler/lean/lake-manifest.json','euler/lean/lakefile.toml','euler/lean/agents/build_cached.py') }}-${{ steps.plan.outputs.key }}-${{ github.run_id }}
           restore-keys: |
             euler-l10a-v1-${{ runner.os }}-${{ hashFiles('euler/lean/lean-toolchain','euler/lean/lake-manifest.json','euler/lean/lakefile.toml','euler/lean/agents/build_cached.py') }}-
       - name: Build chain sequentially (final module always recompiled)
@@ -110,22 +121,32 @@ jobs:
               sleep 15
             done ) &
           SAMPLER=$!
-          # a restored cache must not supply the final module's evidence: delete its entry and any stale work dir
+          # (the final module's cache entry is removed after the diagnostic, below, so its evidence is from this run)
+          # 1) dependency-aware diagnostic: PASS / FAIL / BLOCKED per module (diagnostic only, never a certification)
+          diag="$RUNNER_TEMP/l10a-diag.json"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/l10a_diag.py" --project . --target FullLevelEuler --json-out "$diag" --expect-modules 49 && drc=0 || drc=$?
+          if [ "$drc" -ne 0 ]; then
+            kill $SAMPLER 2>/dev/null || true
+            echo "diagnostic_rc=$drc" | tee -a "$GITHUB_STEP_SUMMARY"
+            tail -n 20 "$MEM"
+            echo "::error::diagnostic build found non-PASS modules (see summary and l10a-diag.json); strict build not attempted"
+            exit "$drc"
+          fi
+          # 2) authoritative build, unchanged runner: the final module is recompiled, cache_hit must be false
           rm -rf .ci-module-cache/FullLevelEuler .ci-module-work/FullLevelEuler
           START=$(date +%s)
           report="$RUNNER_TEMP/FullLevelEuler.json"
-          python3 agents/build_cached.py --project . --target FullLevelEuler > "$report"
-          rc=$?
+          python3 agents/build_cached.py --project . --target FullLevelEuler > "$report" && rc=0 || rc=$?
           END=$(date +%s)
           kill $SAMPLER 2>/dev/null || true
           echo "build_rc=$rc seconds=$((END-START))" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "peak used memory (MB): $(sed -E 's/.*used_mb=([0-9]+).*/\1/' "$MEM" | sort -n | tail -1)" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$rc" -ne 0 ]; then
             cat "$report"
-            python3 -c 'import json,pathlib,sys; p=json.load(open(sys.argv[1])).get("log"); print(pathlib.Path(p).read_text() if p else "no log")' "$report"
+            python3 -c 'import json,pathlib,sys; p=json.load(open(sys.argv[1])).get("log"); print(pathlib.Path(p).read_text() if p else "no log")' "$report" || true
             tail -n 20 "$MEM"
             echo "::error::build failed rc=$rc"
-            exit 1
+            exit "$rc"
           fi
       - name: Strict gate
         run: |
@@ -187,6 +208,11 @@ jobs:
               print("GATE FAIL:", fail); sys.exit(1)
           print("GATE PASS")
           PYTHON
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: euler/lean/.ci-module-cache
+          key: euler-l10a-v1-${{ runner.os }}-${{ hashFiles('euler/lean/lean-toolchain','euler/lean/lake-manifest.json','euler/lean/lakefile.toml','euler/lean/agents/build_cached.py') }}-${{ steps.plan.outputs.key }}-${{ github.run_id }}
       - name: Evidence hashes
         if: always()
         run: |
@@ -203,6 +229,8 @@ jobs:
           name: l10a-euler-lean435-logs
           path: |
             euler/lean/.ci-module-work/FullLevelEuler/*.out
+            euler/lean/.ci-module-work/diag/*.out
+            ${{ runner.temp }}/l10a-diag.json
             ${{ runner.temp }}/module-out-sha256.txt
             ${{ runner.temp }}/FullLevelEuler.json
             ${{ runner.temp }}/plan.json
