@@ -1,4 +1,5 @@
 name: "F8 -> L9 -> L10: unconditional Euler composition (staged, checkpointed, isolated)"
+# R2 (after run 47616332084: 60 PASS, 2 FAIL, 27 BLOCKED): two proof-term repairs; module cache resumes the 60 PASS.
 # One controlled run. Branch: f8-unconditional-euler-ci (never main). Triggered ONLY by the push that creates the branch
 # (path filter on this file) or by a manual dispatch; a concurrency group prevents duplicates.
 # Pins: Lean v4.35.0, Mathlib 56a005855ea17e0b0958f73ec801ae140b0a1679, RamanujanPetersson dd91d581966c5c49e9b1221afe2530e326718dba

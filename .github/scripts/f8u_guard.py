@@ -12,6 +12,14 @@ import hashlib, re, subprocess, sys
 BASE = sys.argv[1]
 RP_TREE = "77082df4f0419c880d9e2f4259b184646f16b924"
 def sh(*a): return subprocess.check_output(a, text=True)
+# Proof-body change register (R2, after CI run 47616332084: HurwitzTheta, EulerP2J failed on Mathlib 56a00585). Only these exact edits are allowed;
+# the registered 4.32 hash must be recovered by reversing them. No declaration header changes.
+REG = {
+ "euler/lean/EulerLean/ED/HurwitzTheta.lean": [("  rw [Fin.prod_univ_four]\n  show f 0 y.1.1 * f 1 y.1.2 * f 2 y.2.1 * f 3 y.2.2 = _\n  ring\n", "  simp [Fin.prod_univ_four, e4]; ring\n")],
+ "euler/lean/EulerLean/ED/EulerP2J.lean": [
+  ("  fin_cases i <;> fin_cases j <;> simp [red2, sl2T, gT, sT] <;> first | rfl | decide\n", "  fin_cases i <;> fin_cases j <;> simp [red2, sl2T, gT, sT]\n"),
+  ("  fin_cases i <;> fin_cases j <;> simp [red2, sl2S, gS, sS] <;> first | rfl | decide\n", "  fin_cases i <;> fin_cases j <;> simp [red2, sl2S, gS, sS]\n")],
+}
 fail = []
 diff = [l.split("\t") for l in sh("git", "diff", "--name-status", BASE, "HEAD").splitlines()]
 rec = {}
@@ -30,7 +38,12 @@ for p in sorted(allowed_new - added): fail.append("missing expected file: " + p)
 tok = re.compile(r"\b(sorry|admit|native_decide|unsafe|opaque|implemented_by)\b|^\s*(private\s+)?axiom\b", re.M)
 for p in sorted(added):
     data = open(p, "rb").read()
-    if p in rec and hashlib.sha256(data).hexdigest() != rec[p]: fail.append("hash differs from 4.32 source: " + p)
+    if p in rec:
+        txt = data.decode()
+        for new, old in REG.get(p, []):
+            if txt.count(new) != 1: fail.append("registered edit missing/duplicated in " + p)
+            txt = txt.replace(new, old)
+        if hashlib.sha256(txt.encode()).hexdigest() != rec[p]: fail.append("hash differs from 4.32 source beyond the register: " + p)
     s = re.sub(r"/-.*?-/", "", data.decode(), flags=re.S); s = re.sub(r"--.*", "", s)
     m = tok.search(s)
     if m: fail.append("forbidden token %r in %s" % (m.group(0).strip(), p))

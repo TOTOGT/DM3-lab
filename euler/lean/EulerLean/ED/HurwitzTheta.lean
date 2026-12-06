@@ -19,7 +19,9 @@ lemma mulS {ι ι' : Type*} (f : ι → ℂ) (g : ι' → ℂ) (hf : Summable fu
 
 lemma prod_e4 (f : Fin 4 → ℤ → ℂ) (y : (ℤ × ℤ) × (ℤ × ℤ)) :
     ∏ i, f i ((e4.symm y) i) = (f 0 y.1.1 * f 1 y.1.2) * (f 2 y.2.1 * f 3 y.2.2) := by
-  simp [Fin.prod_univ_four, e4]; ring
+  rw [Fin.prod_univ_four]
+  show f 0 y.1.1 * f 1 y.1.2 * f 2 y.2.1 * f 3 y.2.2 = _
+  ring
 
 theorem tsum_four_gen (f : Fin 4 → ℤ → ℂ) (hf : ∀ i, Summable fun n => ‖f i n‖) :
     ∑' x : Fin 4 → ℤ, ∏ i, f i (x i) = ∏ i, ∑' n, f i n := by

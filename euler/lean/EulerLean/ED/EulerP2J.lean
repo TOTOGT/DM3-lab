@@ -226,11 +226,11 @@ def sl2S : SL2Z := ⟨gS, by simp [gS, Matrix.det_fin_two_of]⟩
 
 theorem red2_T : red2 sl2T = sT := by
   apply Subtype.ext; ext i j
-  fin_cases i <;> fin_cases j <;> simp [red2, sl2T, gT, sT]
+  fin_cases i <;> fin_cases j <;> simp [red2, sl2T, gT, sT] <;> first | rfl | decide
 
 theorem red2_S : red2 sl2S = sS := by
   apply Subtype.ext; ext i j
-  fin_cases i <;> fin_cases j <;> simp [red2, sl2S, gS, sS]
+  fin_cases i <;> fin_cases j <;> simp [red2, sl2S, gS, sS] <;> first | rfl | decide
 
 theorem rhoPL_T : rhoPL P gT = TL P := by
   apply LinearMap.ext; intro f
