@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""F8-unconditional statement/proof-body preservation guard (fails closed).
+Relative to BASE (the L10a head 7c791ef):
+  * no existing file under euler/lean may change (no M/D);
+  * the ONLY added files under euler/lean are the 51 recorded modules (byte-identical to the verified Lean 4.32 sources,
+    sha256 in f8u_src432.sha256) plus EulerLean/ED/F8Join.lean;
+  * no forbidden token (sorry, admit, axiom, native_decide, unsafe, opaque, implemented_by) in any added module;
+  * rp-cert is byte-identical to the certified L9 tree (tree 77082df4... of f432f33);
+  * additions outside euler/lean are limited to .github/, f8-final/, rp-cert/.
+Any 4.35 compatibility edit must be a LATER commit that edits this guard's register explicitly."""
+import hashlib, re, subprocess, sys
+BASE = sys.argv[1]
+RP_TREE = "77082df4f0419c880d9e2f4259b184646f16b924"
+def sh(*a): return subprocess.check_output(a, text=True)
+fail = []
+diff = [l.split("\t") for l in sh("git", "diff", "--name-status", BASE, "HEAD").splitlines()]
+rec = {}
+for l in open(".github/scripts/f8u_src432.sha256"):
+    h, n = l.split(); rec["euler/lean/EulerLean/ED/" + n] = h
+allowed_new = set(rec) | {"euler/lean/EulerLean/ED/F8Join.lean"}
+for st, *paths in diff:
+    p = paths[-1]
+    if p.startswith("euler/lean/"):
+        if st != "A": fail.append("non-add change under euler/lean: %s %s" % (st, p))
+        elif p not in allowed_new: fail.append("unexpected added file: " + p)
+    elif not (p.startswith(".github/") or p.startswith("f8-final/") or p.startswith("rp-cert/")):
+        fail.append("change outside allowed paths: %s %s" % (st, p))
+added = {p[-1] for st, *p in diff if st == "A" and p[-1].startswith("euler/lean/")}
+for p in sorted(allowed_new - added): fail.append("missing expected file: " + p)
+tok = re.compile(r"\b(sorry|admit|native_decide|unsafe|opaque|implemented_by)\b|^\s*(private\s+)?axiom\b", re.M)
+for p in sorted(added):
+    data = open(p, "rb").read()
+    if p in rec and hashlib.sha256(data).hexdigest() != rec[p]: fail.append("hash differs from 4.32 source: " + p)
+    s = re.sub(r"/-.*?-/", "", data.decode(), flags=re.S); s = re.sub(r"--.*", "", s)
+    m = tok.search(s)
+    if m: fail.append("forbidden token %r in %s" % (m.group(0).strip(), p))
+if sh("git", "rev-parse", "HEAD:rp-cert").strip() != RP_TREE: fail.append("rp-cert tree differs from certified L9 tree")
+print("added modules checked:", len(added), "| registered 4.32 hashes:", len(rec))
+print("GUARD", "PASS" if not fail else "FAIL")
+for f in fail: print(" -", f)
+sys.exit(1 if fail else 0)

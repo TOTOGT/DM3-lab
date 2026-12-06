@@ -1,0 +1,331 @@
+name: "F8 -> L9 -> L10: unconditional Euler composition (staged, checkpointed, isolated)"
+# One controlled run. Branch: f8-unconditional-euler-ci (never main). Triggered ONLY by the push that creates the branch
+# (path filter on this file) or by a manual dispatch; a concurrency group prevents duplicates.
+# Pins: Lean v4.35.0, Mathlib 56a005855ea17e0b0958f73ec801ae140b0a1679, RamanujanPetersson dd91d581966c5c49e9b1221afe2530e326718dba
+# (certified L9 sources, rp-cert tree 77082df4, receipt run 47476476241).
+# Jobs: preflight (guard, pins, plan) -> chain (89-module Euler/F8 chain on 4.35, per-module PASS/FAIL/BLOCKED, module cache saved always)
+#       -> final (restore the certified L9 checkpoint, import the ACTUAL RPCert.singlePrimeRP_certified, compile F8Final afresh, axiom gate).
+# Nothing is purchased, nothing is merged. All logs and receipts are uploaded even when a stage fails.
+on:
+  workflow_dispatch:
+  push:
+    branches: [f8-unconditional-euler-ci]
+    paths:
+      - .github/workflows/f8-unconditional-euler.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: f8-unconditional-euler
+  cancel-in-progress: false
+env:
+  MATHLIB_REV: 56a005855ea17e0b0958f73ec801ae140b0a1679
+  RP_REV: dd91d581966c5c49e9b1221afe2530e326718dba
+  STACKS_REV: c496df0d9beea9deaeabcea8492605f9a0a2313b
+  BASE_L10A: 7c791ef
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: branch guard
+        run: |
+          set -euo pipefail
+          test "${GITHUB_REF_NAME}" = "f8-unconditional-euler-ci" || { echo "::error::wrong branch ${GITHUB_REF_NAME}"; exit 1; }
+      - name: pins and manifests (static)
+        run: |
+          set -euo pipefail
+          test "$(cat euler/lean/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          test "$(cat rp-cert/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          grep -q "$MATHLIB_REV" euler/lean/lakefile.toml
+          grep -q "$MATHLIB_REV" rp-cert/lakefile.lean; grep -q "$RP_REV" rp-cert/lakefile.lean
+          echo "committed euler/lean/lake-manifest.json mathlib entry (stale by design; regenerated in CI by lake update mathlib and asserted):"
+          python3 -c "import json;m=json.load(open('euler/lean/lake-manifest.json'));print({p['name']:p['rev'] for p in m['packages']})"
+          sha256sum euler/lean/lean-toolchain euler/lean/lakefile.toml euler/lean/lake-manifest.json rp-cert/lean-toolchain rp-cert/lakefile.lean | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: statement-preservation guard
+        run: |
+          set -euo pipefail
+          git cat-file -e "$BASE_L10A^{commit}"
+          python3 .github/scripts/f8u_guard.py "$BASE_L10A" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: dependency plan (no Lean needed)
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import sys, json
+          from pathlib import Path
+          sys.path.insert(0, "euler/lean/agents")
+          from build_cached import make_plan
+          plan = make_plan(Path("euler/lean"), "F8Join")
+          mods = [m["module"] for m in plan["modules"]]
+          print(len(mods), "modules; last:", mods[-1])
+          assert len(mods) == 89, len(mods)
+          assert mods[-1] == "F8Join"
+          for must in ("HurwitzL8g", "EDd6", "EDb9k", "EDcert", "StageA4o", "Stage83cut", "HurwitzL7f", "EDd8", "EDd9"):
+              assert must in mods, must
+          print(" ".join(mods))
+          PYTHON
+  chain:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    outputs:
+      all_pass: ${{ steps.diag.outputs.all_pass }}
+    defaults:
+      run:
+        working-directory: euler/lean
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Lean
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- --default-toolchain none -y
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+      - name: Prepare pinned packages (regenerate manifest on the L9 pins)
+        run: |
+          set -euo pipefail
+          lake update mathlib
+          python3 - <<'PYTHON'
+          import json, os
+          m = json.load(open("lake-manifest.json"))
+          rev = {p["name"]: p["rev"] for p in m["packages"]}
+          print(rev)
+          assert rev["mathlib"] == os.environ["MATHLIB_REV"], rev["mathlib"]
+          PYTHON
+          lake exe cache get
+          git diff --exit-code HEAD -- lakefile.toml lean-toolchain
+          cp lake-manifest.json "$RUNNER_TEMP/lake-manifest.euler.resolved.json"
+          sha256sum lake-manifest.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: swap
+        run: |
+          sudo fallocate -l 8G /mnt/swapfile && sudo chmod 600 /mnt/swapfile && sudo mkswap /mnt/swapfile && sudo swapon /mnt/swapfile || echo "::warning::swap not enabled"
+          free -m; df -h . | tail -1
+      - name: plan key
+        id: plan
+        run: |
+          python3 - <<'PYTHON'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "agents")
+          from build_cached import make_plan
+          plan = make_plan(Path("."), "F8Join")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out: print("key=" + plan["modules"][-1]["key"], file=out)
+          PYTHON
+      - uses: actions/cache/restore@v4
+        with:
+          path: euler/lean/.ci-module-cache
+          key: f8u-v1-${{ runner.os }}-${{ hashFiles('euler/lean/lean-toolchain','euler/lean/lakefile.toml','euler/lean/agents/build_cached.py') }}-${{ steps.plan.outputs.key }}-${{ github.run_id }}
+          restore-keys: |
+            f8u-v1-${{ runner.os }}-${{ hashFiles('euler/lean/lean-toolchain','euler/lean/lakefile.toml','euler/lean/agents/build_cached.py') }}-
+      - name: Dependency-aware diagnostic (PASS / FAIL / BLOCKED per module)
+        id: diag
+        run: |
+          set -uo pipefail
+          MEM="$RUNNER_TEMP/mem.log"; : > "$MEM"
+          ( while true; do echo "$(date +%T) used_mb=$(free -m | awk 'NR==2{print $3}') max_lean_rss_kb=$(ps -C lean -o rss= 2>/dev/null | sort -n | tail -1)" >> "$MEM"; sleep 20; done ) &
+          SAMPLER=$!
+          python3 "$GITHUB_WORKSPACE/.github/scripts/l10a_diag.py" --project . --target F8Join --json-out "$RUNNER_TEMP/f8u-diag.json" --expect-modules 89 && drc=0 || drc=$?
+          kill $SAMPLER 2>/dev/null || true
+          echo "diagnostic_rc=$drc" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$drc" -eq 0 ]; then echo "all_pass=true" >> "$GITHUB_OUTPUT"; else echo "all_pass=false" >> "$GITHUB_OUTPUT"; fi
+          exit 0
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: euler/lean/.ci-module-cache
+          key: f8u-v1-${{ runner.os }}-${{ hashFiles('euler/lean/lean-toolchain','euler/lean/lakefile.toml','euler/lean/agents/build_cached.py') }}-${{ steps.plan.outputs.key }}-${{ github.run_id }}
+      - name: Strict build of F8Join (final module recompiled) and axiom gate
+        if: steps.diag.outputs.all_pass == 'true'
+        run: |
+          set -uo pipefail
+          rm -rf .ci-module-cache/F8Join .ci-module-work/F8Join
+          report="$RUNNER_TEMP/F8Join.json"
+          python3 agents/build_cached.py --project . --target F8Join > "$report" && rc=0 || rc=$?
+          echo "strict_build_rc=$rc" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$rc" -eq 0 ] || { cat "$report"; exit "$rc"; }
+          python3 - <<'PYTHON'
+          import json, os, re, subprocess, sys
+          from pathlib import Path
+          rep = json.load(open(os.environ["RUNNER_TEMP"] + "/F8Join.json"))
+          assert rep["ok"] and rep["modules"][-1]["module"] == "F8Join" and not rep["modules"][-1]["cache_hit"]
+          log = Path(rep["target_log"]); text = log.read_text()
+          assert not re.search(r"error", text, re.I) and not re.search(r"(^|[^A-Za-z_])sorry", text)
+          p = subprocess.run([sys.executable, "agents/check_axioms.py", str(log), "F8Join.rpEigenAll_eq", "F8Join.euler_1747_of_singlePrime"], capture_output=True, text=True)
+          print(p.stdout, p.stderr)
+          sys.exit(p.returncode)
+          PYTHON
+      - name: Package module oleans for the final stage
+        if: always()
+        run: |
+          set -uo pipefail
+          d=.ci-module-work/diag
+          if [ -d "$d" ]; then
+            ( cd "$d" && ls *.olean *.ilean 2>/dev/null | tar --zstd -cf "$RUNNER_TEMP/euler-oleans.tar.zst" -T - ) || true
+            ( cd "$d" && sha256sum *.out > "$RUNNER_TEMP/module-out-sha256.txt" ) || true
+            ls -la "$RUNNER_TEMP/euler-oleans.tar.zst" || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f8u-chain-receipt
+          path: |
+            euler/lean/.ci-module-work/diag/*.out
+            euler/lean/.ci-module-work/F8Join/*.out
+            ${{ runner.temp }}/f8u-diag.json
+            ${{ runner.temp }}/F8Join.json
+            ${{ runner.temp }}/module-out-sha256.txt
+            ${{ runner.temp }}/lake-manifest.euler.resolved.json
+            ${{ runner.temp }}/mem.log
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f8u-euler-oleans
+          path: ${{ runner.temp }}/euler-oleans.tar.zst
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Chain verdict
+        if: always()
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          try:
+              r = json.load(open(os.environ["RUNNER_TEMP"] + "/f8u-diag.json"))
+              print("CHAIN", r["counts"], "all_pass=", r["all_pass"])
+          except Exception as e:
+              print("CHAIN diagnostic missing:", e)
+          PYTHON
+  final:
+    needs: [preflight, chain]
+    if: always() && needs.preflight.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CHAIN_ALL_PASS: ${{ needs.chain.outputs.all_pass }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: free disk, then swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          sudo swapoff -a || true; sudo rm -f /swapfile /mnt/swapfile
+          if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
+          free -g; df -BG / | tail -1
+      - name: elan and zstd
+        run: |
+          sudo apt-get install -y zstd >/dev/null 2>&1 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: L9 compatibility key (identical computation to the certified staged workflow)
+        run: |
+          set -eo pipefail
+          PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
+          KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
+          echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
+          echo "compat key $KEY" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: find and download the newest compatible L9 checkpoint
+        run: |
+          set -eo pipefail
+          mkdir -p ckpt
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
+          if [ -z "$id" ]; then echo "BLOCKED: no compatible non-expired L9 checkpoint for key ${L9_KEY}; refusing to cold-start" | tee -a "$GITHUB_STEP_SUMMARY"; echo "RP_STATUS=BLOCKED_NO_CHECKPOINT" >> "$GITHUB_ENV"; exit 1; fi
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
+          unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
+          ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
+      - name: resolve (checkpoint manifest) and fetch Mathlib cache
+        working-directory: rp-cert
+        run: |
+          set -eo pipefail
+          if [ -f ../ckpt/lake-manifest.json ]; then cp ../ckpt/lake-manifest.json lake-manifest.json; else lake update; fi
+          lake exe cache get
+          git -C .lake/packages/RamanujanPetersson rev-parse HEAD | tee ../rp-commit.txt
+          git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
+          git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
+          test "$(cat ../rp-commit.txt)" = "$RP_REV"; test "$(cat ../mathlib-commit.txt)" = "$MATHLIB_REV"; test "$(cat ../stacks-commit.txt)" = "$STACKS_REV"
+      - name: restore compiled checkpoint (compatibility verified first)
+        run: |
+          set -eo pipefail
+          test -f ckpt/COMPAT.txt
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt; done
+          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
+          df -h / | tail -1
+      - name: build RPCert (no-op when the checkpoint is complete) and receipt of the certified theorem
+        working-directory: rp-cert
+        run: |
+          set -uo pipefail
+          timeout -k 120 7200 lake build RPCert.SinglePrime RPCert.Axioms > ../rp-build.log 2>&1; rc=$?
+          echo "rp_build_rc=$rc" | tee -a "$GITHUB_STEP_SUMMARY"; tail -5 ../rp-build.log
+          [ "$rc" -eq 0 ] || { echo "RP_STATUS=FAIL_BUILD" >> "$GITHUB_ENV"; exit "$rc"; }
+          echo "RP_STATUS=PASS" >> "$GITHUB_ENV"
+      - name: download Euler/F8 module oleans from the chain job
+        if: env.CHAIN_ALL_PASS == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: f8u-euler-oleans
+          path: euler-oleans-dl
+      - name: manifest consistency between the two Lake projects
+        if: env.CHAIN_ALL_PASS == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p euler-oleans && tar --zstd -xf euler-oleans-dl/euler-oleans.tar.zst -C euler-oleans
+          ls euler-oleans/*.olean | wc -l
+          test -f euler-oleans/F8Join.olean; test -f euler-oleans/HurwitzL8g.olean; test -f euler-oleans/EDd6.olean
+      - name: Compile F8Final afresh and gate (certified theorem imported, not assumed)
+        if: env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS'
+        working-directory: rp-cert
+        run: |
+          set -uo pipefail
+          mkdir -p ../f8-out
+          LP="$(lake env printenv LEAN_PATH):$GITHUB_WORKSPACE/euler-oleans"
+          cp ../f8-final/F8Final.lean ../f8-out/F8Final.lean
+          lake env env LEAN_PATH="$LP" lean -o ../f8-out/F8Final.olean ../f8-out/F8Final.lean > ../f8-out/F8Final.out 2>&1; rc=$?
+          echo "f8final_rc=$rc" | tee -a "$GITHUB_STEP_SUMMARY"
+          cat ../f8-out/F8Final.out
+          python3 - <<'PYTHON'
+          import re, sys
+          t = open("../f8-out/F8Final.out").read()
+          fail = []
+          if re.search(r"error", t, re.I): fail.append("error text")
+          if re.search(r"(^|[^A-Za-z_])sorry", t): fail.append("sorry text")
+          std = {"propext", "Classical.choice", "Quot.sound"}
+          for name in ("RPCert.singlePrimeRP_certified", "F8Final.singlePrime_adapter", "F8Final.euler_1747_unconditional"):
+              m = re.search(r"'%s' depends on axioms: \[([^\]]*)\]" % re.escape(name), t)
+              if not m: fail.append("missing axiom report " + name); continue
+              ax = {a.strip() for a in m.group(1).split(",") if a.strip()}
+              if not ax <= std: fail.append("extra axioms in %s: %s" % (name, sorted(ax - std)))
+          flat = " ".join(t.split())
+          want = "F8Final.euler_1747_unconditional (n : ℕ) (hn4 : n % 4 = 2) : ∃ a b, Euler1747.EulerGood a ∧ Euler1747.EulerGood b ∧ a + b = n"
+          if want not in flat: fail.append("signature differs from the pinned statement (compare verbatim log)")
+          print("F8FINAL GATE", "PASS" if not fail else "FAIL", fail)
+          sys.exit(1 if fail else 0)
+          PYTHON
+      - name: classification receipt
+        if: always()
+        run: |
+          mkdir -p receipt
+          {
+            echo "chain_all_pass=${CHAIN_ALL_PASS:-unknown}"
+            echo "rp_status=${RP_STATUS:-unknown}"
+            echo "f8final_log_present=$([ -f f8-out/F8Final.out ] && echo yes || echo no)"
+          } | tee receipt/classification.txt -a "$GITHUB_STEP_SUMMARY"
+          sha256sum f8-final/F8Final.lean rp-cert/RPCert/SinglePrime.lean rp-cert/lake-manifest.json 2>/dev/null | tee receipt/sha256.txt
+          cp rp-commit.txt mathlib-commit.txt stacks-commit.txt rp-build.log receipt/ 2>/dev/null || true
+          cp f8-out/*.out receipt/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f8u-final-receipt
+          path: receipt/
+          if-no-files-found: warn
