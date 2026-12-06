@@ -93,12 +93,16 @@ theorem thetaR_eq_lam (hp : p ≠ 0) (τ : ℂ) (r : Fin 4 → ℤ) :
       (∑ i, (((k.1 i + r i : ℤ)) : ℂ) ^ 2) / (4 * (p : ℂ) ^ 2) := by
     rw [Finset.sum_div]
     refine Finset.sum_congr rfl fun i _ => ?_
-    simp only [lamEquiv, Equiv.ofBijective_apply]
+    have e2 : (lamEquiv hp k).1 i = ((k.1 i : ℤ) : ℝ) / (2 * (p : ℝ) ^ 2) := by
+      first
+        | rfl
+        | simp only [lamEquiv, Equiv.ofBijective_apply]
+    rw [e2]
+    have hk := key (p : ℂ) ((k.1 i : ℤ) : ℂ) ((r i : ℤ) : ℂ) hpc
     push_cast
     first
-      | exact key _ _ _ hpc
+      | linear_combination hk
       | (field_simp; ring; done)
-      | (field_simp; done)
   rw [this]; ring
 
 lemma phase_int {k r : Fin 4 → ℤ} (hk : k ∈ Lam p) (hr : r ∈ Sh) :
