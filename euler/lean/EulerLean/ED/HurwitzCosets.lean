@@ -80,6 +80,11 @@ theorem thetaR_eq_lam (hp : p ≠ 0) (τ : ℂ) (r : Fin 4 → ℤ) :
       (4 * (p : ℂ) ^ 2))) := by
   have hp' : (p : ℝ) ≠ 0 := by exact_mod_cast hp
   have hpc : (p : ℂ) ≠ 0 := by exact_mod_cast hp
+  have key : ∀ (P a b : ℂ), P ≠ 0 →
+      (P * (a / (2 * P ^ 2)) + b / (2 * P)) ^ 2 = (a + b) ^ 2 / (4 * P ^ 2) := by
+    intro P a b hP
+    have h : P * P⁻¹ = 1 := mul_inv_cancel₀ hP
+    linear_combination (a * P⁻¹ / 2 * ((P * (a / (2 * P ^ 2)) + b / (2 * P)) + (a + b) / (2 * P))) * h
   unfold thetaR thetaL
   rw [← (lamEquiv hp).tsum_eq]
   refine tsum_congr fun k => ?_
@@ -90,8 +95,10 @@ theorem thetaR_eq_lam (hp : p ≠ 0) (τ : ℂ) (r : Fin 4 → ℤ) :
     refine Finset.sum_congr rfl fun i _ => ?_
     simp only [lamEquiv, Equiv.ofBijective_apply]
     push_cast
-    field_simp
-    ring
+    first
+      | exact key _ _ _ hpc
+      | (field_simp; ring; done)
+      | (field_simp; done)
   rw [this]; ring
 
 lemma phase_int {k r : Fin 4 → ℤ} (hk : k ∈ Lam p) (hr : r ∈ Sh) :

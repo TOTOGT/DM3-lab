@@ -19,6 +19,9 @@ REG = {
  "euler/lean/EulerLean/ED/EulerP2J.lean": [
   ("  fin_cases i <;> fin_cases j <;> simp [red2, sl2T, gT, sT] <;> first | rfl | decide\n", "  fin_cases i <;> fin_cases j <;> simp [red2, sl2T, gT, sT]\n"),
   ("  fin_cases i <;> fin_cases j <;> simp [red2, sl2S, gS, sS] <;> first | rfl | decide\n", "  fin_cases i <;> fin_cases j <;> simp [red2, sl2S, gS, sS]\n")],
+ "euler/lean/EulerLean/ED/HurwitzCosets.lean": [
+  ("    first\n      | exact key _ _ _ hpc\n      | (field_simp; ring; done)\n      | (field_simp; done)\n", "    field_simp\n    ring\n"),
+  ('  have key : ∀ (P a b : ℂ), P ≠ 0 →\n      (P * (a / (2 * P ^ 2)) + b / (2 * P)) ^ 2 = (a + b) ^ 2 / (4 * P ^ 2) := by\n    intro P a b hP\n    have h : P * P⁻¹ = 1 := mul_inv_cancel₀ hP\n    linear_combination (a * P⁻¹ / 2 * ((P * (a / (2 * P ^ 2)) + b / (2 * P)) + (a + b) / (2 * P))) * h\n', "")],
 }
 fail = []
 diff = [l.split("\t") for l in sh("git", "diff", "--name-status", BASE, "HEAD").splitlines()]
