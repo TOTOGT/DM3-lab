@@ -1,4 +1,5 @@
 name: "F8 -> L9 -> L10: unconditional Euler composition (staged, checkpointed, isolated)"
+# R5 (after run 47628577358: chain 84 PASS / 1 FAIL HurwitzL8b 157:6 / 4 BLOCKED; final died restoring the L9 checkpoint: tar 'No space left on device'): one proof-body repair in HurwitzL8b (summable_E); the final job now skips every L9 step unless the chain passed all 89 modules, and the L9 restore is measure-first (BLOCKED_DISK with numbers instead of filling the disk). 84 PASS resume from the module cache.
 # R4 (after run 47626158768: R3 exact-unification timed out at 99:14/77:0): form-independent proof of the same HurwitzCosets identity; 67 PASS resume from the module cache.
 # R3 (after run 47621834706: 67 PASS, 1 FAIL HurwitzCosets 88:66, 21 BLOCKED): one proof-body repair in HurwitzCosets (thetaR_eq_lam); 67 PASS resume from the module cache.
 # R2 (after run 47616332084: 60 PASS, 2 FAIL, 27 BLOCKED): two proof-term repairs; module cache resumes the 60 PASS.
@@ -216,19 +217,28 @@ jobs:
         with:
           fetch-depth: 0
       - name: free disk, then swap
+        if: env.CHAIN_ALL_PASS == 'true'
         run: |
+          df -BG / | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          sudo rm -rf /opt/hostedtoolcache/Python /opt/hostedtoolcache/Ruby /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /usr/local/share/boost /usr/share/miniconda /usr/lib/jvm /opt/microsoft /opt/az || true
+          sudo docker system prune -af >/dev/null 2>&1 || true
+          sudo apt-get clean || true
+          sudo mkdir -p /mnt/l9alt && sudo chown "$(id -u):$(id -g)" /mnt/l9alt || true
+          df -BG / /mnt 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY"
           AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
-          if [ "$AVAIL" -ge 60 ]; then SW=16; elif [ "$AVAIL" -ge 40 ]; then SW=10; else SW=0; fi
+          if [ "$AVAIL" -ge 40 ]; then SW=4; else SW=0; fi
           sudo swapoff -a || true; sudo rm -f /swapfile /mnt/swapfile
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
           free -g; df -BG / | tail -1
       - name: elan and zstd
+        if: env.CHAIN_ALL_PASS == 'true'
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: L9 compatibility key (identical computation to the certified staged workflow)
+        if: env.CHAIN_ALL_PASS == 'true'
         run: |
           set -eo pipefail
           PINS="lean=leanprover/lean4:v4.35.0 rp=dd91d581966c5c49e9b1221afe2530e326718dba mathlib=56a005855ea17e0b0958f73ec801ae140b0a1679 stacks=c496df0d9beea9deaeabcea8492605f9a0a2313b schema=2"
@@ -236,6 +246,8 @@ jobs:
           echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
           echo "compat key $KEY" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: find and download the newest compatible L9 checkpoint
+        if: env.CHAIN_ALL_PASS == 'true'
+        timeout-minutes: 40
         run: |
           set -eo pipefail
           mkdir -p ckpt
@@ -245,6 +257,7 @@ jobs:
           unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
           ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
       - name: resolve (checkpoint manifest) and fetch Mathlib cache
+        if: env.CHAIN_ALL_PASS == 'true'
         working-directory: rp-cert
         run: |
           set -eo pipefail
@@ -254,7 +267,10 @@ jobs:
           git -C .lake/packages/mathlib rev-parse HEAD | tee ../mathlib-commit.txt
           git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
           test "$(cat ../rp-commit.txt)" = "$RP_REV"; test "$(cat ../mathlib-commit.txt)" = "$MATHLIB_REV"; test "$(cat ../stacks-commit.txt)" = "$STACKS_REV"
+          df -h / | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: restore compiled checkpoint (compatibility verified first)
+        if: env.CHAIN_ALL_PASS == 'true'
+        timeout-minutes: 90
         run: |
           set -eo pipefail
           test -f ckpt/COMPAT.txt
@@ -262,9 +278,13 @@ jobs:
           grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt
           grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt
           for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt; done
-          for p in ckpt/ckpt.tar.zst.part-*; do cat "$p"; rm -f "$p"; done | zstd -d -T0 | tar -x -C .
-          df -h / | tail -1
+          rc=0
+          bash .github/scripts/l9_restore.sh ckpt . /mnt/l9alt "$GITHUB_STEP_SUMMARY" || rc=$?
+          if [ "$rc" -eq 3 ]; then echo "RP_STATUS=BLOCKED_DISK" >> "$GITHUB_ENV"; fi
+          df -h / /mnt/l9alt 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
       - name: build RPCert (no-op when the checkpoint is complete) and receipt of the certified theorem
+        if: env.CHAIN_ALL_PASS == 'true'
         working-directory: rp-cert
         run: |
           set -uo pipefail

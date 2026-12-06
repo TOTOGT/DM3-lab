@@ -45,7 +45,10 @@ def run_diag(plan: dict, cache: Path, work: Path, environment: dict, build, comp
             roots[name] = [name]
             out = Path(res["log"])
             text = out.read_text(encoding="utf-8", errors="replace") if out.is_file() else ""
-            errs = [{"line": int(m["line"]), "col": int(m["col"]), "msg": m["msg"]} for m in ERR.finditer(text)]
+            ms = list(ERR.finditer(text))
+            errs = [{"line": int(m["line"]), "col": int(m["col"]), "msg": m["msg"],
+                     "context": text[m.start():min(ms[i + 1].start() if i + 1 < len(ms) else len(text), m.start() + 3000)]}
+                    for i, m in enumerate(ms)]
             row.update(status="FAIL", exit_code=res["exit_code"], primary_error_count=len(errs),
                        primary_errors=errs[:200], log=str(out))
         rows.append(row)
@@ -71,6 +74,8 @@ def markdown(rep: dict) -> str:
         if r["status"] == "FAIL":
             lines += ["", "### FAIL %s" % r["module"]]
             lines += ["- %d:%d %s" % (e["line"], e["col"], e["msg"]) for e in r["primary_errors"][:40]]
+            for e in r["primary_errors"][:3]:
+                lines += ["", "```", e.get("context", ""), "```"]
     return "\n".join(lines) + "\n"
 
 

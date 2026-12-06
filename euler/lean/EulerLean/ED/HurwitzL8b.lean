@@ -147,14 +147,39 @@ theorem summable_hur {τ : ℂ} (hτ : 0 < τ.im) :
 theorem summable_E {τ : ℂ} (hτ : 0 < τ.im) : Summable (fun u : Lam 1 => E τ u.1) := by
   have h := summable_hur hτ
   rw [← (lamEquiv (p := 1) one_ne_zero).summable_iff] at h
+  have key : ∀ u : Lam 1,
+      cexp (2 * π * I * τ * ∑ i, ((((lamEquiv (p := 1) one_ne_zero u).1 i : ℝ)) : ℂ) ^ 2) = E τ u.1 := by
+    intro u
+    have e : ∀ i, ((((lamEquiv (p := 1) one_ne_zero u).1 i : ℝ)) : ℂ) = ((u.1 i : ℤ) : ℂ) / 2 := by
+      intro i
+      have e0 : (lamEquiv (p := 1) one_ne_zero u).1 i = ((u.1 i : ℤ) : ℝ) / (2 * ((1 : ℕ) : ℝ) ^ 2) := by
+        first
+          | rfl
+          | simp only [lamEquiv, Equiv.ofBijective_apply]
+      rw [e0]
+      first
+        | (push_cast; ring)
+        | (push_cast; field_simp; done)
+        | (push_cast; field_simp; ring)
+    have hs : ∑ i, ((((lamEquiv (p := 1) one_ne_zero u).1 i : ℝ)) : ℂ) ^ 2
+        = (∑ i, ((u.1 i : ℤ) : ℂ) ^ 2) / 4 := by
+      rw [Finset.sum_div]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      rw [e i]; ring
+    have hc : (((∑ i, u.1 i ^ 2 : ℤ)) : ℂ) = ∑ i, ((u.1 i : ℤ) : ℂ) ^ 2 := by
+      first
+        | (push_cast; done)
+        | (push_cast; rfl)
+        | simp
+    unfold E
+    first
+      | (rw [hs, hc]; congr 1; ring)
+      | (rw [hs]; congr 1; push_cast; ring)
+      | (congr 1; rw [hs]; push_cast; ring)
   refine h.congr fun u => ?_
-  unfold E
-  simp only [Function.comp, lamEquiv, Equiv.ofBijective_apply]
-  congr 1
-  push_cast
-  have : ∑ x, ((((u.1 x : ℤ) : ℂ)) / (2 * 1 ^ 2)) ^ 2 = (∑ x, ((u.1 x : ℤ) : ℂ) ^ 2) / 4 := by
-    rw [Finset.sum_div]; refine Finset.sum_congr rfl fun i _ => ?_; ring
-  rw [this]; ring
+  first
+    | exact key u
+    | (simp only [Function.comp]; exact key u)
 
 end summ
 
