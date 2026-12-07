@@ -63,6 +63,7 @@ for n in PAGES:
 check('euler.html reports the CI kernel check and that external review is outstanding', 'passed in continuous integration' in HTML['euler'] and 'outstanding' in HTML['euler'])
 check('euler.html keeps the three layers separate', all(k in HTML['euler'] for k in ('Lean kernel check','Fidelity to the original theorem','Independent external review')))
 check('euler.html carries no run-by-run failure history (moved to reproducibility.html)', 'phiSh' not in HTML['euler'] and '568de3f' not in HTML['euler'] and '568de3f' in HTML['reproducibility'])
+check('run 11 is recorded as PREFLIGHT_REJECTED, not a failure of the mathematics', 'PREFLIGHT_REJECTED' in HTML['reproducibility'] and 'Not a mathematical or certification failure' in HTML['reproducibility'])
 check('reproducibility.html holds the run history and pins', 'Run history' in HTML['reproducibility'] and '56a0058' in HTML['reproducibility'])
 check('ai4.html says not legal advice and synthetic cases only', 'not legal advice' in HTML['ai4'] and 'synthetic' in HTML['ai4'])
 check('ai4.html and products.html name AI4 as the platform and Immigration as first application', all('first application' in HTML[p] for p in ('ai4','products')))
