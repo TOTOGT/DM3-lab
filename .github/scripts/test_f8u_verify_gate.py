@@ -47,6 +47,12 @@ class AxiomReports(unittest.TestCase):
     def test_unanchored(self):
         self.assertTrue(gate.axiom_failures("prefix "+GOOD, [NAME]))
 
+    def test_mixed_unanchored_after(self):
+        self.assertTrue(gate.axiom_failures(GOOD+"\n"+"prefix "+BAD, [NAME]))
+
+    def test_mixed_unanchored_before(self):
+        self.assertTrue(gate.axiom_failures("prefix "+BAD+"\n"+GOOD, [NAME]))
+
     def test_unterminated(self):
         self.assertTrue(gate.axiom_failures(GOOD[:-1], [NAME]))
 
