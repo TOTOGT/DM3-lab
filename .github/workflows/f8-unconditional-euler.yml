@@ -1,4 +1,5 @@
 name: "F8 -> L9 -> L10: unconditional Euler composition (staged, checkpointed, isolated)"
+# R7 (after run 47742165049: chain 89/89, L9 restore + strict reuse probe PASS, final died at F8Final compile with `input file '.../f8-out/F8Final.lean' must be contained in root directory (.../rp-cert/)`, silently because the step shell is bash -e): workflow only - lean --root=../f8-out and set +e so a failing compile prints its output. No Lean source, statement or gate change.
 # R6 (after run 47738936061: chain 85 PASS / 1 FAIL HurwitzL8d 17:2 / 3 BLOCKED, final correctly skipped, but the run showed a green status): proof-body repair of one_mem_strictPeriods_Gamma0 in HurwitzL8d only; new final job `verdict` fails the run unless the chain passed 89/89 AND the final composition job succeeded, so an incomplete chain can no longer look like a successful certification. Diagnostic uploads and the strict final-job gate are unchanged.
 # R5b (infrastructure only, no mathematical change; R5 proof repair fa7b77e is untouched): the final job runs only when the chain job proves 89/89 PASS plus the strict F8Join build; it restores the certified L9 checkpoint onto a compressed Btrfs volume (blocks C00-C12 from axiom-rp-cert-btrfs.yml @ f432f33, run 47476476241), with a storage preflight, a disk watchdog, bounded step timeouts and receipts uploaded on failure. L9 is never rebuilt: a reuse probe that is not fully up to date stops the job.
 # R5 (after run 47628577358: chain 84 PASS / 1 FAIL HurwitzL8b 157:6 / 4 BLOCKED; final died restoring the L9 checkpoint: tar 'No space left on device'): one proof-body repair in HurwitzL8b (summable_E); the final job now skips every L9 step unless the chain passed all 89 modules, and the L9 restore is measure-first (BLOCKED_DISK with numbers instead of filling the disk). 84 PASS resume from the module cache.
@@ -532,12 +533,13 @@ jobs:
         working-directory: rp-cert
         timeout-minutes: 45
         run: |
+          set +e   # R7: the runner shell is `bash -e`; a failing compile must print its output and set rc, not exit silently
           set -uo pipefail
           mkdir -p ../f8-out
           if grep -nE '^[[:space:]]*axiom[[:space:]]|\bsorry\b' ../f8-final/F8Final.lean; then echo "F8Final.lean contains an axiom declaration or sorry"; exit 1; fi
           LP="$(lake env printenv LEAN_PATH):$GITHUB_WORKSPACE/euler-oleans"
           cp ../f8-final/F8Final.lean ../f8-out/F8Final.lean
-          lake env env LEAN_PATH="$LP" lean -o ../f8-out/F8Final.olean ../f8-out/F8Final.lean > ../f8-out/F8Final.out 2>&1; rc=$?
+          lake env env LEAN_PATH="$LP" lean --root=../f8-out -o ../f8-out/F8Final.olean ../f8-out/F8Final.lean > ../f8-out/F8Final.out 2>&1; rc=$?   # R7: --root because F8Final.lean lives outside rp-cert (run 47742165049: 'input file must be contained in root directory')
           echo "f8final_rc=$rc" | tee -a "$GITHUB_STEP_SUMMARY"
           cat ../f8-out/F8Final.out
           { echo "### F8Final exact statement and axiom reports (verbatim from the compiler)"; echo '```'; cat ../f8-out/F8Final.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
