@@ -16,7 +16,7 @@ Run:  python3 check_site.py
 """
 import hashlib, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAGES = ['index','research','euler','phat','platform','integrity','publications','partners','archive']
+PAGES = ['index','research','infrastructure','products','ai4','euler','reproducibility','phat','integrity','publications','founder','collaborate','archive']
 def rd(f): return open(os.path.join(HERE, f), encoding='utf-8').read()
 HTML = {n: rd(n + '.html') for n in PAGES}
 FAIL = []
@@ -60,11 +60,28 @@ for n in PAGES:
     if n != 'integrity':
         check('%s.html: no withdrawn phrase outside the integrity page' % n, wording_ok(HTML[n]))
     check('%s.html: no claim that Euler is certified' % n, cert_ok(HTML[n]))
-check('euler.html says certification is pending', 'Certification pending' in HTML['euler'] and 'Pending' in HTML['euler'])
+check('euler.html says certification is pending', 'ertification pending' in HTML['euler'] and 'Pending' in HTML['euler'])
+check('euler.html carries no run-by-run failure history (moved to reproducibility.html)', 'phiSh' not in HTML['euler'] and '568de3f' not in HTML['euler'] and '568de3f' in HTML['reproducibility'])
+check('reproducibility.html holds the run history and pins', 'Run history' in HTML['reproducibility'] and '56a0058' in HTML['reproducibility'])
+check('ai4.html says not legal advice and synthetic cases only', 'not legal advice' in HTML['ai4'] and 'synthetic' in HTML['ai4'])
+check('ai4.html and products.html name AI4 as the platform and Immigration as first application', all('first application' in HTML[p] for p in ('ai4','products')))
+check('infrastructure.html lists AXLE, PHAT, SLU, zero-knowledge as stated', all(k in HTML['infrastructure'] for k in ('AXLE','PHAT','SLU','zero-knowledge')))
+check('home page shows Research, Infrastructure, Products tiers', all(k in HTML['index'] for k in ('dm3-lab — Research','dm3-lab — Infrastructure','dm3-lab — Products')))
 check('index.html says Euler certification is pending', 'Certification pending' in HTML['index'])
 check('zero-knowledge is labelled prospective and not implemented', 'Not implemented' in HTML['index'] or 'Not implemented' in HTML['research'] or 'not implemented' in HTML['research'])
 control('a doctored page that claims certification must fail', cert_ok(HTML['euler'].replace('Certification pending', 'The theorem is certified', 1)))
 control('a doctored page with a withdrawn phrase must fail', wording_ok(HTML['research'] + ' the Coherence Bridge unifies seven fields'))
+print('[2b] privacy and unverified claims')
+PHONE = r'\(?\b\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b'
+STREET = r'\b\d{1,5} [A-Z][a-z]+ (Street|St\.|Avenue|Ave\.|Road|Rd\.|Boulevard|Blvd)\b'
+MONEY = r'[$€£]\s?\d|\b\d+\s?(million|billion|USD|EUR)\b|valued at|valuation of|\b\d+ customers\b|\bARR\b|MRR'
+for n in PAGES:
+    if n == 'archive': continue
+    check('%s.html: no phone number or street address' % n, not re.search(PHONE, HTML[n]) and not re.search(STREET, HTML[n]))
+    check('%s.html: no currency amount, revenue, valuation or customer count' % n, not re.search(MONEY, HTML[n]))
+control('a phone number must be caught', not re.search(PHONE, 'call 201-555-0123'))
+control('a currency amount must be caught', not re.search(MONEY, 'raising $300k'))
+control('a street address must be caught', not re.search(STREET, 'lives at 12 Main Street'))
 print('[3] archive')
 arch = open(os.path.join(HERE, 'index-2026-10-30.html'), 'rb').read()
 check('archived homepage is byte-identical to the 2026-10-30 homepage',

@@ -10,9 +10,14 @@ ASOF = "7 December 2026"
 ASOF_ISO = "2026-12-07"
 EMAIL = "g6llc@proton.me"
 
-NAV = [("research.html", "Research"), ("euler.html", "Euler"), ("phat.html", "PHAT and SLU"),
-       ("platform.html", "AI4 platform"), ("integrity.html", "Research integrity"),
-       ("publications.html", "Publications"), ("partners.html", "Partnerships")]
+NAV = [("research.html", "Research", ("research", "euler")),
+       ("infrastructure.html", "Infrastructure", ("infrastructure", "phat")),
+       ("products.html", "Products", ("products", "ai4")),
+       ("founder.html", "Founder", ("founder",)),
+       ("integrity.html", "Record", ("integrity", "reproducibility", "publications", "archive")),
+       ("collaborate.html", "Collaborate", ("collaborate",))]
+RECORD = [("integrity.html", "Integrity ledger"), ("reproducibility.html", "Reproducibility"),
+          ("publications.html", "Publications and repositories"), ("archive.html", "Archive")]
 
 FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
          '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
@@ -82,7 +87,17 @@ def chip(kind, text):
     return '<span class="chip c-%s">%s</span>' % (kind, text)
 
 def page(fname, title, desc, body, current=None, kicker_page=None):
-    nav = "".join('<a href="%s"%s>%s</a>' % (h, ' aria-current="page"' if h == fname else "", t) for h, t in NAV)
+    stem = fname[:-5]
+    nav = "".join('<a href="%s"%s>%s</a>' % (h, ' aria-current="page"' if stem in grp else "", t) for h, t, grp in NAV)
+    sub = ""
+    if stem in ("integrity", "reproducibility", "publications", "archive"):
+        sub = '<nav class="subnav" aria-label="Record"><div class="wrap">' + "".join('<a href="%s"%s>%s</a>' % (h, ' aria-current="page"' if h == fname else "", t) for h, t in RECORD) + '</div></nav>'
+    elif stem == "euler":
+        sub = '<nav class="subnav" aria-label="Research"><div class="wrap"><a href="research.html">Research</a><a href="euler.html" aria-current="page">Euler mathematical formalization</a><a href="reproducibility.html#euler">Technical record</a></div></nav>'
+    elif stem == "phat":
+        sub = '<nav class="subnav" aria-label="Infrastructure"><div class="wrap"><a href="infrastructure.html">Infrastructure</a><a href="phat.html" aria-current="page">PHAT and SLU</a></div></nav>'
+    elif stem == "ai4":
+        sub = '<nav class="subnav" aria-label="Products"><div class="wrap"><a href="products.html">Products</a><a href="ai4.html" aria-current="page">AI4 platform and AI4 Immigration</a></div></nav>'
     doc = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -100,20 +115,21 @@ def page(fname, title, desc, body, current=None, kicker_page=None):
   <a class="brand" href="index.html" aria-label="dm3-lab home">{mark()}<div><b>dm3-lab</b><span>Mathematics · Verification · AI</span></div></a>
   <nav class="site-nav" aria-label="Primary">{nav}</nav>
 </div></header>
+{sub}
 <main id="main">
 {body}
 </main>
 <footer class="site-footer"><div class="wrap">
   <div class="foot-grid">
     <div><h4>dm3-lab</h4>
-      <p>An independent laboratory for computational mathematics, formal verification and artificial intelligence. Newark, New Jersey.</p>
+      <p>An independent laboratory for computational mathematics, formal verification and applied artificial intelligence. Newark, New Jersey.</p>
       <p><a href="mailto:{EMAIL}">{EMAIL}</a></p></div>
     <div><h4>Laboratory</h4><ul>
-      <li><a href="research.html">Research portfolio</a></li><li><a href="euler.html">Euler 1747 formalization</a></li>
-      <li><a href="phat.html">PHAT and SLU</a></li><li><a href="platform.html">AI4 platform</a></li></ul></div>
+      <li><a href="research.html">Research</a></li><li><a href="infrastructure.html">Infrastructure</a></li>
+      <li><a href="products.html">Products</a></li><li><a href="founder.html">Founder</a></li></ul></div>
     <div><h4>Record</h4><ul>
-      <li><a href="integrity.html">Research integrity ledger</a></li><li><a href="publications.html">Publications and repositories</a></li>
-      <li><a href="partners.html">Partnerships and contact</a></li><li><a href="archive.html">Site archive</a></li></ul></div>
+      <li><a href="integrity.html">Research integrity ledger</a></li><li><a href="reproducibility.html">Reproducibility</a></li>
+      <li><a href="publications.html">Publications and repositories</a></li><li><a href="collaborate.html">Collaboration and contact</a></li><li><a href="archive.html">Archive</a></li></ul></div>
   </div>
   <div class="legal">dm3-lab is operated by G6 LLC, Newark, NJ. Page last revised {ASOF_ISO}. Text on this site: CC BY-NC-ND 4.0, as the papers; Lean sources and scripts carry the licence stated in their repositories.
   Written with substantial assistance from Claude (Anthropic) and checked by scripts and the Lean kernel; the principal is responsible for every statement.</div>
@@ -132,7 +148,7 @@ def sec(kicker, h2, inner, cls=""):
 <div class="sec-head"><p class="kicker">{kicker}</p><h2>{h2}</h2></div>
 {inner}</div></section>"""
 
-# --------------------------------------------------------------------------- home
+
 four = """<div class="four">
 <div><h3>Completed research</h3><p>Results whose checks have been run and whose limits are written beside them. Listed in the integrity ledger.</p></div>
 <div><h3>Ongoing experiments</h3><p>Work in progress, including negative and inconclusive results, which are kept.</p></div>
@@ -143,123 +159,270 @@ four = """<div class="four">
 def row(n, title, desc, status, links):
     return f'<div class="row"><div class="n">{n}</div><div><h3>{title}</h3><p>{desc}</p></div><div class="meta">{status}<br><br>{links}</div></div>'
 
-portfolio = "".join([
-    row("01", "Computational mathematics and contact geometry",
-        "The dm³ system: dissipative dynamics with a limit cycle, studied through contact geometry. A foundation text, an operator algebra, and a Lean-checked formalization of selected parts.",
-        chip("progress", "Ongoing"), '<a href="research.html#contact">Details</a> · <a href="integrity.html">Ledger</a>'),
-    row("02", "AXLE formal verification infrastructure",
-        "A Lean 4 corpus and the tooling to register, count and re-check theorems with per-declaration axiom reports.",
-        chip("unaudited", "Counts unaudited"), '<a href="research.html#axle">Details</a>'),
-    row("03", "Euler mathematical formalization",
-        "A Lean 4 formalization of Euler’s 1747 statement, built in continuous integration with a recorded receipt for every step. Certification is not claimed.",
-        chip("pending", "Certification pending"), '<a href="euler.html">Status and record</a>'),
-    row("04", "PHAT: knowledge compression and generative mathematics",
-        "A research programme on whether accumulated verified mathematics can serve as the language in which new questions are posed. Every measured comparison so far is negative or inconclusive, and is reported.",
-        chip("progress", "Ongoing experiments"), '<a href="phat.html">Programme and record</a>'),
-    row("05", "SLU: human-readable formal mathematical language",
-        "A design for formal mathematics that carries human language, notation and executable code as one object. Design stage; no implementation exists.",
-        chip("prospective", "Design stage"), '<a href="phat.html#slu">Design note</a>'),
-    row("06", "Applied research in economics, physics and chemistry",
-        "A model of zeolite shape selectivity with a Lean-checked core; physics of aperiodic multiplying media. Economics is named as scope only.",
-        chip("progress", "Ongoing"), '<a href="research.html#applied">Details</a> · <a href="publications.html">Papers</a>'),
-    row("07", "Zero-knowledge verification",
-        "A prospective direction: whether a claim could be convinced without revealing its full proof or data. Not implemented. No prototype exists.",
-        chip("prospective", "Prospective"), '<a href="research.html#zk">What this means</a>'),
-])
+def block(id_, kicker, h, chips, text):
+    return f'<section class="rule-top" id="{id_}"><div class="wrap"><div class="sec-head"><p class="kicker">{kicker}</p><div><h2>{h}</h2><p>{chips}</p></div></div><div class="narrow">{text}</div></div></section>'
 
-status_rows = """<div class="tablewrap"><table>
+
+# =========================================================================== v2 pages
+def tier(kicker, title, items):
+    lis = "".join("<li>%s<small>%s</small></li>" % (a, b) for a, b in items)
+    return '<div class="tier"><p class="kicker">%s</p><h3>%s</h3><ul>%s</ul></div>' % (kicker, title, lis)
+
+def tiers_html():
+    return ('<div class="tiers">' +
+        tier("dm3-lab — Research", "Foundational mathematics and applied science", [
+            ('<a href="research.html#po">Principia Orthogona</a>', "The foundation series"),
+            ('<a href="research.html#euler">Euler mathematical formalization</a>', "A formal proof effort"),
+            ('<a href="research.html#math">Computational and applied mathematics</a>', "Models and checks"),
+            ('<a href="research.html#econ">Economics and institutional research</a>', "Design stage"),
+            ('<a href="research.html#phys">Physics and chemistry</a>', "Selectivity and media")]) +
+        '<div class="tier-link"><span>informs</span></div>' +
+        tier("dm3-lab — Infrastructure", "Tools for checking claims", [
+            ('<a href="infrastructure.html#axle">AXLE</a>', "Formal verification corpus and tooling"),
+            ('<a href="phat.html">PHAT</a>', "Knowledge compression research"),
+            ('<a href="phat.html#slu">SLU</a>', "Human-readable formal language, design stage"),
+            ('<a href="infrastructure.html#zk">Zero-knowledge certification</a>', "Prospective; not implemented")]) +
+        '<div class="tier-link"><span>supports</span></div>' +
+        tier("dm3-lab — Products", "Applied AI", [
+            ('<a href="ai4.html#platform">AI4 platform</a>', "Applied AI product platform"),
+            ('<a href="ai4.html#immigration">AI4 Immigration</a>', "First application area; prototype"),
+            ('<a href="ai4.html#future">Future applications</a>', "Roadmap only")]) +
+        '</div>')
+
+# ----------------------------------------------------------------------------- home
+home_status = """<div class="tablewrap"><table>
 <thead><tr><th>Subject</th><th>Status</th><th>As of 7 December 2026</th></tr></thead><tbody>
-<tr><td class="item">Euler 1747 formalization</td><td class="stat"><span class="chip c-pending">Certification pending</span></td><td>The final workflow, run 10, was in progress when this page was prepared. Until every gate has passed and a record is published, the theorem is not described here as certified. <a href="euler.html">Details</a></td></tr>
-<tr><td class="item">PHAT experiments v0.1 to v0.7</td><td class="stat"><span class="chip c-negative">Negative or inconclusive</span></td><td>No measured advantage over ordinary Lean has been shown. One researcher, small pilots, no independent review yet. <a href="phat.html">Details</a></td></tr>
-<tr><td class="item">AXLE theorem counts</td><td class="stat"><span class="chip c-unaudited">Unaudited</span></td><td>Figures are the founder’s; an independent witness for the counts is sought. <a href="partners.html">Details</a></td></tr>
-<tr><td class="item">SLU and zero-knowledge verification</td><td class="stat"><span class="chip c-prospective">Prospective</span></td><td>Design discussion only. Neither is implemented.</td></tr>
-<tr><td class="item">AI4 platform</td><td class="stat"><span class="chip c-progress">Product platform</span></td><td>Developed by dm3-lab. Immigration is one application, not the whole business. <a href="platform.html">Details</a></td></tr>
+<tr><td class="item">Euler mathematical formalization</td><td class="stat"><span class="chip c-pending">Certification pending</span></td><td>The final verification run was in progress when this page was prepared. The theorem is not described as certified until every gate has passed and the record is published. <a href="euler.html">Details</a></td></tr>
+<tr><td class="item">PHAT</td><td class="stat"><span class="chip c-negative">Negative or inconclusive</span></td><td>No measured advantage over ordinary Lean has been shown. Small pilots by one researcher. <a href="phat.html">Details</a></td></tr>
+<tr><td class="item">AXLE theorem counts</td><td class="stat"><span class="chip c-unaudited">Unaudited</span></td><td>Figures are the founder’s; an independent witness is sought. <a href="infrastructure.html#axle">Details</a></td></tr>
+<tr><td class="item">SLU, zero-knowledge certification</td><td class="stat"><span class="chip c-prospective">Prospective</span></td><td>Design discussion only. Neither is implemented.</td></tr>
+<tr><td class="item">AI4 Immigration</td><td class="stat"><span class="chip c-progress">Prototype</span></td><td>A working prototype on synthetic cases. Not a released product; not legal advice. <a href="ai4.html#immigration">Details</a></td></tr>
 </tbody></table></div>"""
 
 index_body = f"""
 <section class="hero"><div class="wrap"><div class="hero-grid">
 <div>
 <p class="kicker">Independent laboratory · Newark, New Jersey</p>
-<h1>Computational mathematics, formal verification and artificial intelligence.</h1>
-<p class="lede">dm3-lab studies mathematics that can be checked by machine, builds the infrastructure to check it, and develops the AI4 platform that carries this standard into commercial products. Every claim on this site carries a status and a source.</p>
-<div class="actions"><a class="btn primary" href="research.html">Research portfolio</a><a class="btn" href="integrity.html">Research integrity ledger</a></div>
+<h1>Computational mathematics, formal verification and applied AI.</h1>
+<p class="lede">dm3-lab studies mathematics that can be checked by machine, builds infrastructure to check claims, and develops AI4, an applied artificial intelligence platform. Every claim on this site carries a status and a source.</p>
+<div class="actions"><a class="btn primary" href="research.html">Research</a><a class="btn" href="ai4.html">AI4</a><a class="btn" href="integrity.html">Research integrity ledger</a></div>
 </div>
 <figure class="illus">{spiral_svg()}<figcaption class="cap">Illustration: a trajectory approaching a limit cycle, computed from r = 1 + 1.35 e<sup>−0.21 t</sup>. Not data.</figcaption></figure>
 </div></div></section>
 
 <section class="rule-top"><div class="wrap">
-<div class="sec-head"><p class="kicker">How to read this site</p><h2>Four kinds of statement, kept apart.</h2></div>
-{four}
-<p class="small" style="margin-top:1.2rem">A claim moves between these categories only when its evidence changes. Corrections, limits and withdrawn claims stay on the record on the <a href="integrity.html">integrity ledger</a>.</p>
+<div class="sec-head"><p class="kicker">Structure</p><h2>Research informs infrastructure. Infrastructure supports products.</h2></div>
+{tiers_html()}
+<p class="small" style="margin-top:1.2rem;max-width:46rem">The arrows describe intent and dependency, not delivery. A research line is not a product, and not every result is implemented in the tiers below it. Each page says what is done, what is under way and what is only prospective.</p>
 </div></section>
 
 <section class="rule-top"><div class="wrap">
-<div class="sec-head"><p class="kicker">Research portfolio</p><h2>Seven lines of work.</h2></div>
-<div class="rows">{portfolio}</div>
+<div class="sec-head"><p class="kicker">How to read this site</p><h2>Four kinds of statement, kept apart.</h2></div>
+{four}
+<p class="small" style="margin-top:1.2rem">A claim moves between these categories only when its evidence changes. Corrections, limits and withdrawn claims stay on the <a href="integrity.html">integrity ledger</a>.</p>
 </div></section>
 
 <section class="band"><div class="wrap two">
 <div><p class="kicker">Product platform</p><h2>AI4</h2></div>
-<div><p>AI4 is the product platform developed by dm3-lab. Immigration is one application of it, not the whole of the business.</p>
-<p>The laboratory’s habits apply to the product: claims are stated with their status, and what is not yet shown is said to be not yet shown.</p>
-<p><a class="btn" href="platform.html">About AI4</a></p></div>
+<div><p>AI4 is the applied artificial intelligence product platform developed by dm3-lab. AI4 Immigration is its first application area; it does not define the company or the platform.</p>
+<p>The first application is a working prototype tested on synthetic cases. It is not a released product.</p>
+<p><a class="btn" href="ai4.html">About AI4</a></p></div>
 </div></section>
 
 <section><div class="wrap">
 <div class="sec-head"><p class="kicker">Current status</p><h2>Where the work stands.</h2></div>
-{status_rows}
-<p class="cap" style="margin-top:.8rem">Status statements are dated. The authoritative records are linked from each page: the integrity ledger, the CI run pages and the research record.</p>
+{home_status}
+<p class="cap" style="margin-top:.8rem">Status statements are dated. The authoritative records are linked from each page.</p>
 </div></section>
 
 <section class="rule-top"><div class="wrap three">
 <div class="col-rule"><h3>Open source</h3><p>Lean sources, scripts and manuscripts are public. <a href="publications.html#repos">Repositories</a></p></div>
-<div class="col-rule"><h3>Reproducibility</h3><p>CI receipts, pinned toolchains and check scripts. <a href="publications.html#repro">Records</a></p></div>
-<div class="col-rule"><h3>Partnerships sought</h3><p>Independent review, verification witnesses, research hosts and commercial partners. <a href="partners.html">Partnerships and contact</a></p></div>
+<div class="col-rule"><h3>Reproducibility</h3><p>CI receipts, pinned toolchains and check scripts. <a href="reproducibility.html">Records</a></p></div>
+<div class="col-rule"><h3>Collaboration</h3><p>Research collaboration, institutional pilots and investment inquiries. <a href="collaborate.html">Write to the laboratory</a></p></div>
 </div></section>
 """
-page("index.html", "dm3-lab — mathematics, formal verification and AI",
-     "dm3-lab is an independent laboratory for computational mathematics, formal verification and artificial intelligence. AI4 is its product platform.", index_body)
+page("index.html", "dm3-lab — mathematics, formal verification and applied AI",
+     "dm3-lab is an independent laboratory for computational mathematics, formal verification and applied artificial intelligence. AI4 is its product platform.", index_body)
 
-# --------------------------------------------------------------------------- research
-def block(id_, kicker, h, chips, text):
-    return f'<section class="rule-top" id="{id_}"><div class="wrap"><div class="sec-head"><p class="kicker">{kicker}</p><div><h2>{h}</h2><p>{chips}</p></div></div><div class="narrow">{text}</div></div></section>'
+# ----------------------------------------------------------------------------- research
+def connect(text):
+    return '<p class="note-box"><strong>Connection to the rest of the lab.</strong> %s</p>' % text
 
-research_body = head("Research portfolio", "What the laboratory works on, and how far each line has got.",
-    "Each section separates what has been done, what is under way, and what is not claimed. Results appear in the status ledger only when a check exists for them.") + \
-block("contact", "01", "Computational mathematics and contact geometry",
-  chip("progress", "Ongoing") + " " + chip("unaudited", "Core theorems unaudited"),
+research_body = head("dm3-lab — Research", "Foundational mathematics and applied science.",
+    "Five research lines. Each section separates what has been done, what is under way and what is not claimed. Results appear in the ledger only when a check exists for them.") + \
+block("po", "01", "Principia Orthogona", chip("progress", "Ongoing") + " " + chip("unaudited", "Core theorems unaudited"),
   f"""<div class="two"><div>
-<p><strong>The dm³ system.</strong> A class of dissipative dynamical systems with a hyperbolic limit cycle, defined by eight axioms, with an operator algebra and an embedding in contact geometry. The foundation text, <em>Generative Contact Mechanics</em>, was submitted to a journal in 2026; no acceptance is claimed here.</p>
+<p><strong>The foundation series.</strong> The dm³ system, a class of dissipative dynamical systems with a hyperbolic limit cycle defined by eight axioms, with an operator algebra and an embedding in contact geometry, is set out in <em>Generative Contact Mechanics</em>, the lab’s foundation text. It was submitted to a journal in 2026; no acceptance is claimed. Further monographs are deposited on Zenodo under the series name.</p>
 <p><strong>Why contact geometry.</strong> A Hamiltonian flow on a symplectic manifold preserves volume and cannot have an attracting limit cycle. A contact flow can dissipate.</p>
 <p><strong>Done.</strong> A script checks the identification of the contact form with the Gibbs form with the heat term removed. It is an algebraic identity, so the check is a sanity test.</p>
-<p><strong>Under way.</strong> Lean formalization of a toy dm³ flow. Results that are not yet in the ledger are not claimed.</p>
-<p><strong>Not claimed.</strong> The four theorems of the foundation text have not been independently audited or formalized.</p></div>
+<p><strong>Not claimed.</strong> The four theorems of the foundation text have not been independently audited or formalized.</p>
+{connect("Supplies the mathematical language the laboratory works in. No product on this site depends on it.")}</div>
 <figure class="illus">{helix_svg()}<figcaption class="cap">Illustration: a curve winding upward over a circle, the kind of orbit a contact flow can carry. Computed, not data.</figcaption></figure></div>""") + \
-block("axle", "02", "AXLE formal verification infrastructure",
-  chip("unaudited", "Counts unaudited"),
-  """<p>AXLE is a Lean 4 corpus and the tooling around it: a registry of theorems, a verifier that rebuilds the corpus and reads per-declaration axiom reports, and a rule that only the three standard axioms (propext, Classical.choice, Quot.sound) are accepted.</p>
-<p><strong>Figures as the founder states them (July 2026):</strong> 1,071 theorems proved and 90 with <code>sorry</code> across the corpus; a registry of 1,161 entries. These counts have not been independently reproduced. A credentialed third party who can run the build and confirm them is sought.</p>
-<p><strong>Not claimed.</strong> That a counted theorem says what its name says. A passing check shows the kernel accepted the statement as written.</p>""") + \
-block("euler", "03", "Euler mathematical formalization", chip("pending", "Certification pending"),
-  """<p>A Lean 4 formalization of Euler’s 1747 statement on sums of two integers whose prime factors are all congruent to 1 modulo 4, with continuous-integration receipts for each step. The mathematical result it targets is due to other authors; the formalization is dm3-lab’s.</p>
-<p><a href="euler.html">Status, evidence and run history →</a></p>""") + \
-block("phat", "04", "PHAT: knowledge compression and generative mathematics", chip("progress", "Ongoing experiments") + " " + chip("negative", "No advantage shown"),
-  """<p>A programme asking whether accumulated, verified mathematics can become the language in which the next questions are posed. Lean is the independent verification layer and PHAT does not replace it.</p>
-<p><a href="phat.html">Programme and research record →</a></p>""") + \
-block("slu", "05", "SLU: human-readable formal mathematical language", chip("prospective", "Design stage"),
-  """<p>The position: formal mathematics should carry human language, notation and executable code as one object, so that mathematics does not become unreadable to people as it becomes readable to machines. No SLU implementation exists and nothing has been tested.</p>
-<p><a href="phat.html#slu">Design note →</a></p>""") + \
-block("applied", "06", "Applied research in economics, physics and chemistry", chip("progress", "Ongoing"),
-  """<p><strong>Chemistry.</strong> A model of why two zeolites with the same acid chemistry select different products, with a Lean-checked core. The paper is deliberately narrow: what could not be derived was cut, and what is open is stated as open. A quantitative fit to measured selectivities is still open.</p>
+block("euler", "02", "Euler mathematical formalization", chip("pending", "Certification pending"),
+  f"""<p>A Lean 4 formalization of Euler’s 1747 statement on sums of two integers whose prime factors are all congruent to 1 modulo 4. The mathematical result it targets is due to other authors; the formalization is dm3-lab’s.</p>
+<p><a href="euler.html">Objective, status and attribution →</a> · <a href="reproducibility.html#euler">Full technical record →</a></p>
+{connect("Euler is where the laboratory met its verification problems in practice: checking that a formal statement says what the source says, composing separately built libraries, and keeping a receipt for every step. These motivated the infrastructure work on AXLE, PHAT and SLU.")}""") + \
+block("math", "03", "Computational and applied mathematics", chip("progress", "Ongoing"),
+  f"""<p><strong>Under way.</strong> Lean formalization of a toy dm³ flow; a draft paper on contact links of orthogonal quiver varieties (version 0.1, not deposited, no link to the dm³ systems claimed); reproducible numerical scripts published with the papers that use them.</p>
+<p><strong>Not claimed.</strong> Results that are not yet in the <a href="integrity.html">ledger</a>.</p>
+{connect("Gives the verification infrastructure real mathematics to check, including the failures.")}""") + \
+block("econ", "04", "Economics and institutional research", chip("prospective", "Design stage"),
+  f"""<p>A draft audit design, the <em>Forced Urgency Gap</em> pilot (draft 0.1, July 2026), proposes to measure how time pressure turns into price for urban residents, using public data for Newark and New York. It is a design for a study. It reports no results and nothing about it is in the ledger.</p>
+{connect("Independent of the product work. It would be published under the same status rules as every other line.")}""") + \
+block("phys", "05", "Physics and chemistry", chip("progress", "Ongoing"),
+  f"""<p><strong>Chemistry.</strong> A model of why two zeolites with the same acid chemistry select different products, with a Lean-checked core. The paper is deliberately narrow: what could not be derived was cut, and what is open is stated as open. Its quantitative fit to measured selectivities is still open, and the lab is looking for a catalysis partner to test published, falsifiable predictions (see <a href="collaborate.html">collaboration</a>).</p>
 <p><strong>Physics.</strong> Criticality thresholds in one-dimensional multiplying media with aperiodic structure; code and manuscript are public.</p>
-<p><strong>Economics.</strong> Named as scope. There is no checked economics result on this site.</p>
-<p>See <a href="integrity.html">the ledger</a> for the exact status of each result.</p>""") + \
-block("zk", "07", "Zero-knowledge verification", chip("prospective", "Prospective · not implemented"),
-  """<p>The question under consideration is whether a party could be convinced that a formal claim holds without receiving the whole proof or the data behind it. This is a prospective research direction. No prototype, library or product exists, and nothing on this site should be read as offering it.</p>""")
-page("research.html", "Research portfolio — dm3-lab",
-     "The research portfolio of dm3-lab: contact geometry, AXLE, Euler formalization, PHAT, SLU, applied research and a prospective zero-knowledge direction.", research_body)
+{connect("The selectivity model is the lab’s most complete example of a claim with a status attached to every step. It is not part of any product.")}""")
+page("research.html", "Research — dm3-lab",
+     "dm3-lab research: Principia Orthogona, Euler mathematical formalization, computational and applied mathematics, economics and institutional research, physics and chemistry.", research_body)
 
-# --------------------------------------------------------------------------- euler
+# ----------------------------------------------------------------------------- euler (institutional)
+euler_body = head("Research · Euler mathematical formalization", "Euler’s 1747 statement, formalized in Lean 4.",
+  f"A machine-checked formalization effort. Status as of {ASOF}: certification pending.") + f"""
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Objective</p><h2>What the project sets out to do.</h2></div>
+<div class="narrow">
+<p>The classical statement is that every positive integer congruent to 2 modulo 4 is a sum of two positive integers whose prime factors are all congruent to 1 modulo 4. The number 1 counts, which covers 2 = 1 + 1. The formal theorem is <code>F8Final.euler_1747_unconditional</code>.</p>
+<p>The aim is a kernel-checked proof with only the three standard axioms (propext, Classical.choice, Quot.sound), together with a verified link between the formal statement and the theorem it is meant to express.</p>
+</div></div></section>
+
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Current verified status</p><h2>Three layers, not one claim.</h2></div>
+<div class="tablewrap"><table><thead><tr><th>Layer</th><th>Status</th><th>Where it stands</th></tr></thead><tbody>
+<tr><td class="item">Lean kernel certification</td><td class="stat"><span class="chip c-pending">Pending</span></td><td>The final theorem has compiled in continuous integration with only the standard axioms. The additional verification gate that asserts the exact statement to the kernel and rejects deliberately wrong controls has not yet been recorded as passed. No certification is claimed.</td></tr>
+<tr><td class="item">Fidelity to the original theorem</td><td class="stat"><span class="chip c-checked">Checked by reading</span></td><td>The formal definition was compared with the wording of the source theorem. A kernel-checked restatement is part of the pending gate.</td></tr>
+<tr><td class="item">Independent external review</td><td class="stat"><span class="chip c-open">Outstanding</span></td><td>No outside referee has reviewed the formalization or the source argument. Reviewers are sought; see <a href="collaborate.html">collaboration</a>.</td></tr>
+</tbody></table></div>
+<p class="cap" style="margin-top:.8rem">The full step-by-step record, including the failed workflow runs and how each was corrected, is in the <a href="reproducibility.html#euler">reproducibility record</a>.</p></div></section>
+
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Attribution</p><h2>Whose mathematics this is.</h2></div>
+<div class="narrow">
+<p>The mathematical theorem is Theorem 1.1 of a preprint by Howe, Huffman, Kohlmeyer and Kruer (hexagonmath.org, November 2026). That preprint has not been refereed and was produced primarily by an AI system under human direction. The Lean development relies on an external Ramanujan–Petersson formalization, pinned at a fixed commit and not independently audited by dm3-lab. Credit for the mathematics belongs to those authors. dm3-lab’s contribution is the formalization, the statement-fidelity work and the verification infrastructure.</p>
+</div></div></section>
+
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Research significance</p><h2>Why it matters to the laboratory.</h2></div>
+<div class="narrow">
+<p>If the source argument stands and the remaining kernel gate passes, a long-standing statement would have a machine-checked proof. That depends on the review still outstanding, and it is not claimed here.</p>
+<p>Independently of that outcome, the project is a worked case of auditing an AI-produced mathematical source against a formal statement. It exposed three distinct problems that the laboratory now studies as infrastructure: whether a formal statement says what its source says, whether separately built libraries can be composed, and whether a verification pipeline can be trusted not to hide its own failures.</p>
+</div></div></section>
+
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Records</p><h2>Where to look.</h2></div>
+<div class="two"><ul class="plain">
+<li><a href="reproducibility.html#euler">Full technical record</a> — pipeline, run history and toolchain pins</li>
+<li><a href="https://github.com/TOTOGT/DM3-lab/actions/workflows/f8-unconditional-euler.yml">Workflow runs</a> — logs and receipts</li>
+<li><a href="integrity.html">Research integrity ledger</a></li></ul>
+<ul class="plain">
+<li><a href="euler/index.html">Worked example (16 November 2026)</a> — an earlier record, kept as written</li>
+<li><a href="euler/Euler1747-referee-brief-v8.pdf">Referee brief, version 8</a> (PDF)</li>
+<li><a href="https://github.com/TOTOGT/DM3-lab/tree/main/euler">euler/ in the repository</a></li></ul></div></div></section>
+"""
+page("euler.html", "Euler mathematical formalization — dm3-lab",
+     "Objective, current verified status, attribution and significance of dm3-lab's Lean 4 formalization of Euler's 1747 statement. Certification pending.", euler_body)
+
+# ----------------------------------------------------------------------------- infrastructure
+infra_body = head("dm3-lab — Infrastructure", "Tools for checking claims.",
+  "Infrastructure is what makes a mathematical or applied claim inspectable by someone else. It is built from the research and is meant to support the products. Most of it is research or design; the status of each part is stated.") + block("axle", "01", "AXLE", chip("unaudited", "Counts unaudited"),
+  """<p>AXLE is a Lean 4 corpus and the tooling around it: a registry of theorems, a verifier that rebuilds the corpus and reads per-declaration axiom reports, and a rule that only the three standard axioms are accepted.</p>
+<p><strong>Figures as the founder states them (July 2026):</strong> 1,071 theorems proved and 90 with <code>sorry</code> across the corpus; a registry of 1,161 entries. These counts have not been independently reproduced. A credentialed third party who can run the build and confirm them is sought.</p>
+<p><strong>Role in products.</strong> The design of AI4 Immigration names AXLE as the intended place where its rules would be stated and checked. In the current prototype the rules are checked by executable tests, not by AXLE or Lean; formalizing them is a stated next step.</p>
+<p><strong>Not claimed.</strong> That a counted theorem says what its name says. A passing check shows the kernel accepted the statement as written.</p>""") + block("phat", "02", "PHAT", chip("progress", "Ongoing experiments") + " " + chip("negative", "No advantage shown"),
+  """<p>A research programme asking whether accumulated, verified mathematics can become the language in which the next questions are posed. Lean remains the independent verification layer. Every measured comparison to date is negative or inconclusive, and the whole record is public.</p>
+<p><a href="phat.html">Programme and research record →</a></p>""") + block("slu", "03", "SLU", chip("prospective", "Design stage"),
+  """<p>A design for formal mathematics that carries human language, notation and executable code as one object, so that mathematics does not become unreadable to people as it becomes readable to machines. No implementation exists and nothing has been tested.</p>
+<p><a href="phat.html#slu">Design note →</a></p>""") + block("zk", "04", "Prospective zero-knowledge certification", chip("prospective", "Prospective · not implemented"),
+  """<p>The question under consideration is whether a party could be convinced that a formal claim holds without receiving the whole proof or the data behind it. This is a prospective research direction. No prototype, library or product exists, and nothing on this site should be read as offering it.</p>""") + block("review", "05", "Formal-claim review", chip("prospective", "Proposed service · under validation"),
+  """<p>A proposed review of a formal claim: record the intended statement and its allowed inputs, inspect assumptions, quantifiers and vacuous conclusions, reproduce the proof under a pinned build, and issue a review record with findings and remaining uncertainty. It builds on the Euler work and on AXLE’s axiom reports. The lab has not published terms, and it has not established that buyers want this.</p>""")
+page("infrastructure.html", "Infrastructure — dm3-lab",
+     "dm3-lab infrastructure: AXLE, PHAT, SLU, and prospective zero-knowledge certification.", infra_body)
+
+# ----------------------------------------------------------------------------- products
+products_body = head("dm3-lab — Products", "AI4 and its applications.",
+  "AI4 is the applied artificial intelligence product platform developed by dm3-lab. AI4 Immigration is its first application area, not a separate definition of the company.") + f"""
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Status</p><h2>Prototype stage.</h2></div>
+<div class="rows">
+{row("01", "AI4 platform", "A product platform for applied AI in which a language model reads and explains, and checkable rules decide. The pattern was worked out in the first application and is meant to generalize.", chip("progress", "Design and prototype"), '<a href="ai4.html#platform">Details</a>')}
+{row("02", "AI4 Immigration", "The first application area: helping a person prepare an immigration case and checking the draft package against the rules it depends on. A working prototype exists, tested on synthetic cases. It is not a released product and it is not legal advice.", chip("progress", "Prototype"), '<a href="ai4.html#immigration">Details</a>')}
+{row("03", "Future domain-specific applications", "Other domains in which the same pattern might apply. Roadmap only. No development is claimed beyond the first application.", chip("prospective", "Roadmap only"), '<a href="ai4.html#future">Details</a>')}
+</div>
+<p class="small" style="margin-top:1.2rem;max-width:46rem">This site publishes no pricing, customers, revenue or valuations for any product. Research results are not product claims, and products do not borrow the research ledger’s credibility; see <a href="integrity.html">what has been checked</a>.</p>
+</div></section>
+"""
+page("products.html", "Products — dm3-lab",
+     "dm3-lab products: the AI4 platform, AI4 Immigration, and future domain-specific applications.", products_body)
+
+# ----------------------------------------------------------------------------- ai4
+ai4_body = head("Products · AI4", "The AI4 platform and AI4 Immigration.",
+  "AI4 is the applied artificial intelligence product platform developed by dm3-lab. AI4 Immigration is its first application area. This page describes only what has been built and tested.") + block("platform", "01", "AI4 platform", chip("progress", "Design and prototype"),
+  """<p><strong>The pattern.</strong> A language model reads documents and answers and turns them into structured facts. Rules are written once and applied by checkable logic, not by the model. The output shows what passes, what conflicts and which rule applies. The first application follows this pattern; the platform is meant to carry it to other domains.</p>
+<p><strong>Not claimed.</strong> That a language model is already connected: in the current prototype the extractor is rule-based, and the language-model interface is a design. That a platform exists separately from this first application. No performance, accuracy or outcome claims are made.</p>""") + block("immigration", "02", "AI4 Immigration", chip("progress", "Prototype · synthetic cases only") + " " + chip("checked", "Tests pass"),
+  """<p><strong>What the prototype does.</strong> It asks for facts in English, Spanish or Portuguese and stores each value with the user’s exact words as provenance. It checks completeness, conditional sections, field formats, date arithmetic and contradictions, lists the supporting documents a form calls for, and writes a draft PDF for the user to review. It never chooses a form, an eligibility category or a strategy, and it contains no signing or submission code; an automated test asserts this.</p>
+<p><strong>Forms covered.</strong> AR-11 is fully mapped. I-751 and I-829 are partial: identity and address fields and the main date windows. The date rules for I-751 and I-829 come from the official instructions; the AR-11 timing rule is still unverified.</p>
+<p><strong>Tests.</strong> 41 automated tests pass. They check executable rules. They are not a Lean proof, and a Lean statement of the date and conditional-section logic is a stated next step.</p>
+<p><strong>What it is not.</strong> It is not a released product, it is not legal advice, and it has not been evaluated with real applicants or reviewed by an attorney or accredited representative. It has been run on synthetic cases only. The translations are machine-drafted and need native review. The name is provisional.</p>""") + block("future", "03", "Future domain-specific applications", chip("prospective", "Roadmap only"),
+  """<p>Other domains in which the same pattern might apply have been listed as possibilities: legal and family forms, mortgage and home-equity lending, insurance, housing, benefits and education. They are a list of ideas. No work on them is claimed, and none is offered.</p>""") + """
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Interest</p><h2>Institutions and investors.</h2></div>
+<div class="narrow"><p>Institutions interested in a scoped pilot, and investors, can write to the laboratory. See <a href="collaborate.html">collaboration</a>. No pilot, customer or partnership is claimed on this site.</p></div></div></section>
+"""
+page("ai4.html", "AI4 — dm3-lab",
+     "AI4 is dm3-lab's applied AI product platform. AI4 Immigration, its first application area, is a prototype tested on synthetic cases; it is not legal advice.", ai4_body)
+
+# ----------------------------------------------------------------------------- founder
+founder_body = head("Founder", "Pablo Nogueira Grossi.",
+  "Founder and principal of dm3-lab. Biographical details below are as supplied by the founder from his own résumé; they have not been independently verified by this site.") + f"""
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Role</p><h2>Leadership.</h2></div>
+<div class="narrow"><p>Pablo Nogueira Grossi founded and leads dm3-lab and is the sole member of G6 LLC, a New Jersey limited liability company formed in 2025 that operates the laboratory. He is the principal investigator on the lab’s research and is responsible for every statement on this site. The lab has a single full member of staff at present: no team is claimed.</p></div></div></section>
+
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Background</p><h2>Banking, compliance and mathematics.</h2></div>
+<dl class="facts narrow">
+<dt>Banking</dt><dd>International banking and relationship management: Banco do Brasil (Brasília and New York), cross-border trade finance and foreign exchange; JPMorgan Chase (New York), relationship-management analyst and securities-finance analyst, FINRA-registered representative.</dd>
+<dt>Education sector</dt><dd>Academic coordinator and school director at English-language schools in Elizabeth, New Jersey, responsible for operations, enrollment and federal compliance for international-student programs.</dd>
+<dt>Education</dt><dd>BBA in Finance (2015) and BA in Economics (2013), Zicklin School of Business, Baruch College, CUNY. Earlier bachelor’s degree in Brasília, Brazil.</dd>
+<dt>Languages</dt><dd>English and Portuguese.</dd>
+<dt>Research</dt><dd>Author of the Principia Orthogona series and of the lab’s Lean 4 development. ORCID <a href="https://orcid.org/0009-0000-6496-2186">0009-0000-6496-2186</a>. Code at <a href="https://github.com/TOTOGT">github.com/TOTOGT</a>.</dd>
+</dl></div></section>
+
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Why it matters here</p><h2>Two habits carried over.</h2></div>
+<div class="two">
+<div class="col-rule"><h3>Documents, rules and audit trails</h3><p>Years in regulated finance and in federally supervised education programs, where a process failure is a regulatory failure. This is the background behind the design of AI4 Immigration, which treats a form and its rules as something to be checked, not guessed.</p></div>
+<div class="col-rule"><h3>Publishing the failures</h3><p>The laboratory’s habit of keeping corrections visible is the principal’s: his own corpus was audited, claims that did not hold were withdrawn, and the withdrawals are on the <a href="integrity.html">integrity ledger</a>.</p></div></div></div></section>
+
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Contact</p><h2>Reach the principal.</h2></div>
+<p class="narrow"><a href="mailto:{EMAIL}">{EMAIL}</a> · Newark, New Jersey. For collaboration, pilots or investment, see <a href="collaborate.html">collaboration</a>.</p></div></section>
+"""
+page("founder.html", "Founder — dm3-lab",
+     "Pablo Nogueira Grossi, founder and principal of dm3-lab.", founder_body)
+
+# ----------------------------------------------------------------------------- collaborate
+collab_body = head("Collaborate", "Research collaboration, institutional pilots and investment inquiries.",
+  "dm3-lab is an early-stage laboratory. This site publishes no revenue, valuations, customers or partnerships, because none are being claimed.") + f"""
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Research collaboration</p><h2>What would help most.</h2></div>
+<div class="rows">
+{row("01", "Referees for Euler", "Mathematicians willing to review the Euler formalization and the statement-fidelity argument, and the source preprint it rests on.", chip("open", "Sought"), "")}
+{row("02", "A witness for AXLE", "A credentialed third party who can run the build and confirm the corpus’s theorem counts independently.", chip("open", "Sought"), "")}
+{row("03", "A catalysis partner", "A laboratory with contact-time DRIFTS capability to test three published, falsifiable predictions on zeolite selectivity. Protocols and pass/fail criteria are public.", chip("open", "Sought"), "")}
+{row("04", "Hosts and co-authors", "Universities and mathematical research institutes for visiting or joint work on the contact-geometry and formal-verification lines.", chip("open", "Sought"), "")}
+</div></div></section>
+
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Institutional pilots</p><h2>Scoped, small, written down.</h2></div>
+<div class="narrow">
+<p>Organizations such as legal-aid groups, community and non-profit institutions, universities and employers can write to ask about a scoped pilot of AI4 Immigration or of the formal-claim review described on the <a href="infrastructure.html#review">infrastructure page</a>. Any pilot would begin with written scope, data handling and limits, and would not involve real applicants’ data until those are agreed.</p>
+<p>The prototype has been tested only on synthetic cases and is not legal advice. No pilot is claimed on this site.</p></div></div></section>
+
+<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Investment inquiries</p><h2>Funders and investors.</h2></div>
+<div class="narrow">
+<p>Funders and investors are welcome to write. Please say who you are, what you are interested in (research, infrastructure or AI4), and what you would need to see. The laboratory will answer with the status of the relevant work and its records. This site does not publish valuations, revenue, customers, round terms or partnerships.</p></div></div></section>
+
+<section class="rule-top" id="contact"><div class="wrap"><div class="sec-head"><p class="kicker">Contact</p><h2>Write to the laboratory.</h2></div>
+<dl class="facts narrow">
+<dt>Email</dt><dd><a href="mailto:{EMAIL}">{EMAIL}</a></dd>
+<dt>Principal</dt><dd>Pablo Nogueira Grossi · ORCID <a href="https://orcid.org/0009-0000-6496-2186">0009-0000-6496-2186</a></dd>
+<dt>Location</dt><dd>Newark, New Jersey</dd>
+<dt>Code</dt><dd><a href="https://github.com/TOTOGT">github.com/TOTOGT</a></dd>
+<dt>Entity</dt><dd>dm3-lab is operated by G6 LLC.</dd>
+</dl>
+<p class="small narrow" style="margin-top:1.2rem">Please say which line of work you are writing about, and whether you are asking for review, access, a pilot or an investment conversation.</p></div></section>
+"""
+page("collaborate.html", "Collaboration and contact — dm3-lab",
+     "Research collaboration, institutional pilots and investment inquiries at dm3-lab, and how to contact the laboratory.", collab_body)
+
 runs = [("#1", "f49a2b7", "Failed", "c-negative", "Workflow introduced; not summarised here."),
         ("#2", "a4202ca", "Failed", "c-negative", "Proof-term repairs; not summarised here."),
         ("#3", "07dcad2", "Failed", "c-negative", "Proof-body repair; not summarised here."),
@@ -272,54 +435,6 @@ runs = [("#1", "f49a2b7", "Failed", "c-negative", "Workflow introduced; not summ
         ("#10", "46c6cae", "In progress when prepared", "c-pending", "Single-process verification harness, with the compilation evidence preserved before the harness starts.")]
 runs_html = '<div class="tablewrap"><table><thead><tr><th>Run</th><th>Commit</th><th>Outcome</th><th>What it showed</th></tr></thead><tbody>' + "".join(
     '<tr><td class="item">%s</td><td><code>%s</code></td><td class="stat"><span class="chip %s">%s</span></td><td>%s</td></tr>' % (a, b, d, c, e) for a, b, c, d, e in runs) + '</tbody></table></div>'
-
-euler_body = head("Euler mathematical formalization", "Euler’s 1747 statement, formalized in Lean 4. Certification pending.",
-  f"A step-by-step record of what has been checked, what has not, and how the workflow itself was corrected. Status as of {ASOF}.") + f"""
-<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">The statement</p><h2>What is being formalized.</h2></div>
-<div class="narrow">
-<p>The formal theorem is <code>F8Final.euler_1747_unconditional</code>: for every natural number n with n ≡ 2 (mod 4) there are a and b, each positive with every prime divisor congruent to 1 modulo 4, such that a + b = n. The number 1 counts, which covers 2 = 1 + 1.</p>
-<p>The mathematical theorem is Theorem 1.1 of a preprint by Howe, Huffman, Kohlmeyer and Kruer (hexagonmath.org, November 2026). That preprint has not been refereed and was produced primarily by an AI system under human direction. The Lean development uses an external Ramanujan–Petersson formalization, pinned at a fixed commit and not independently audited by dm3-lab. Credit for the mathematics belongs to those authors; dm3-lab’s contribution is the formalization and its verification infrastructure.</p>
-</div></div></section>
-
-<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Three layers</p><h2>Certification is not one claim.</h2></div>
-<div class="tablewrap"><table><thead><tr><th>Layer</th><th>Status</th><th>Evidence and limits</th></tr></thead><tbody>
-<tr><td class="item">Unconditional Lean kernel certification</td><td class="stat"><span class="chip c-pending">Pending</span></td><td>In two CI runs the final theorem compiled and its declaration-specific axiom reports listed only propext, Classical.choice and Quot.sound. The additional verification gate, which asserts the exact statement to the kernel and rejects deliberately wrong controls, has not yet completed. It is the subject of run 10. Until that run and its receipts are read in full, no certification is claimed.</td></tr>
-<tr><td class="item">Fidelity of the formal statement to the original theorem</td><td class="stat"><span class="chip c-checked">Checked by reading</span></td><td>The definition of the formal predicate was compared with the wording of Theorem 1.1. A kernel-checked restatement is part of the pending gate. A formal statement can be weaker or different from the theorem it names, which is why this layer is separate.</td></tr>
-<tr><td class="item">Independent external mathematical review</td><td class="stat"><span class="chip c-open">Outstanding</span></td><td>No outside referee has reviewed the formalization or the source preprint’s argument. Reviewers are sought; see <a href="partners.html">partnerships</a>.</td></tr>
-</tbody></table></div></div></section>
-
-<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Verification pipeline</p><h2>Five stages.</h2></div>
-<div class="pipe">
-<div><h3>1. Dependency chain</h3><p>89 modules built with per-module receipts.</p><span class="chip c-checked">Passed in run 9</span></div>
-<div><h3>2. Certified checkpoint</h3><p>A previously certified build is restored, not rebuilt, and probed for reuse.</p><span class="chip c-checked">Passed in run 9</span></div>
-<div><h3>3. Final theorem</h3><p>Compiled afresh with declaration-specific axiom reports.</p><span class="chip c-checked">Passed in runs 8 and 9</span></div>
-<div><h3>4. Statement assertion and controls</h3><p>One Lean process; wrong statements must be rejected, an unauthorized axiom must fail the allow-list.</p><span class="chip c-pending">Run 10</span></div>
-<div><h3>5. External review</h3><p>Independent mathematicians read the statement and the argument.</p><span class="chip c-open">Outstanding</span></div>
-</div>
-<p class="cap" style="margin-top:.8rem">“Passed” means the named gate in the named run succeeded, as read from the run record. That says nothing yet about the theorem as a whole.</p>
-</div></section>
-
-<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Run history</p><h2>Including the failures.</h2></div>
-{runs_html}
-<div class="callout"><strong>Reading the history.</strong> The failures in runs 7, 8 and 9 were failures of the verification infrastructure, not findings against the mathematics: a name collision between libraries, a text comparison in a gate, and a time limit. They are kept because the way a result was reached is part of the result. The authoritative list is the Actions page, linked below.</div>
-</div></section>
-
-<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Records</p><h2>Where to look.</h2></div>
-<div class="two"><ul class="plain">
-<li><a href="https://github.com/TOTOGT/DM3-lab/actions/workflows/f8-unconditional-euler.yml">Workflow runs</a> — every run, with step logs and receipts</li>
-<li><a href="https://github.com/TOTOGT/DM3-lab/actions/runs/47831471234">Run 9</a> — the last completed run</li>
-<li><a href="https://github.com/TOTOGT/DM3-lab/actions/runs/47867017691">Run 10</a> — the run in progress when this page was prepared</li>
-<li><a href="https://github.com/TOTOGT/DM3-lab/tree/f8-unconditional-euler-ci">Branch f8-unconditional-euler-ci</a> — the CI branch</li></ul>
-<ul class="plain">
-<li><a href="euler/index.html">Worked example (16 November 2026)</a> — an earlier step-by-step record, kept as written</li>
-<li><a href="euler/Euler1747-referee-brief-v8.pdf">Referee brief, version 8</a> (PDF)</li>
-<li><a href="https://github.com/TOTOGT/DM3-lab/tree/main/euler">euler/ in the repository</a></li>
-<li><a href="integrity.html">Research integrity ledger</a></li></ul></div>
-<p class="small" style="margin-top:1.2rem">Toolchain pins for the CI build: Lean v4.35.0, Mathlib at commit 56a0058, the Ramanujan–Petersson development at commit dd91d58, Stacks at commit c496df0.</p>
-</div></section>
-"""
-page("euler.html", "Euler 1747 formalization — dm3-lab",
-     "Status, evidence and run history of the Lean 4 formalization of Euler’s 1747 statement. Certification pending.", euler_body)
 
 # --------------------------------------------------------------------------- phat
 phat_rows = [("v0.1", "Reversible encoding", "Encoding shown to be reversible.", "c-verified", "Demonstrated"),
@@ -360,32 +475,7 @@ phat_body = head("PHAT and SLU", "Beyond formalization: a research programme, no
 </div></div></section>
 """
 page("phat.html", "PHAT and SLU — dm3-lab",
-     "PHAT, a research programme on cumulative mathematical intelligence, and SLU, a design for human-readable formal mathematics. Includes the full negative-results record.", phat_body)
-
-# --------------------------------------------------------------------------- platform
-platform_body = head("Product platform", "AI4.",
-  "AI4 is the product platform developed by dm3-lab. Immigration is one application of it, not the whole of the business.") + f"""
-<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Status</p><h2>What this page says, and does not say.</h2></div>
-<div class="narrow">
-<p>{chip("progress", "Product platform")}</p>
-<p>Product documentation, availability and terms are not published on this site yet. They are provided on request. Nothing here should be read as a claim about performance, accuracy or outcomes.</p>
-<p>Applications of AI4 are kept distinct from the platform. Immigration is one such application. Other applications are announced separately, if and when they exist.</p>
-</div></div></section>
-
-<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Standard</p><h2>The laboratory’s habits apply to the product.</h2></div>
-<div class="three">
-<div class="col-rule"><h3>Status first</h3><p>A capability is described as available only when it is. Prospective capabilities are labelled prospective.</p></div>
-<div class="col-rule"><h3>Records kept</h3><p>Corrections and limits stay public, as on the <a href="integrity.html">integrity ledger</a>.</p></div>
-<div class="col-rule"><h3>Research separate</h3><p>Research results and commercial offerings are described on different pages, so that one is not borrowed to support the other.</p></div>
-</div></div></section>
-
-<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Services</p><h2>Verification engagements.</h2></div>
-<div class="narrow"><p>{chip("prospective", "Under development")}</p>
-<p>dm3-lab intends to offer formal-verification and audit work built on its Lean infrastructure: independent re-checking of formal developments, axiom audits and reproducibility records. No engagement terms are published yet. Enquiries are welcome.</p>
-<p><a class="btn primary" href="partners.html">Partnerships and contact</a></p></div></div></section>
-"""
-page("platform.html", "AI4 platform — dm3-lab",
-     "AI4 is the product platform developed by dm3-lab. Immigration is one application, not the whole business.", platform_body)
+     "PHAT and SLU: a research programme on knowledge compression and human-readable formal mathematics. Every measured comparison is negative or inconclusive.", phat_body)
 
 # --------------------------------------------------------------------------- integrity
 ledger = open(os.path.join(ROOT, "assets", "ledger_table.html"), encoding="utf-8").read()
@@ -393,14 +483,15 @@ additions = """<div class="tablewrap"><table><thead><tr><th>Claim</th><th>Status
 <tr><td class="item">Euler 1747: the final theorem compiles in CI with only the three standard axioms</td><td class="stat"><span class="chip c-checked">Checked by CI</span></td><td>Read from the logs of runs 8 and 9: the declaration-specific axiom reports list propext, Classical.choice and Quot.sound. This is compilation evidence. It is not certification: the additional statement assertion and negative controls had not completed.</td><td>Actions, runs 8 and 9</td></tr>
 <tr><td class="item">Euler 1747: unconditional Lean certification</td><td class="stat"><span class="chip c-pending">Pending</span></td><td>Run 10 is the first run of the single-process verification gate. No certification is claimed until it and its receipts have been read in full.</td><td>Actions, run 10</td></tr>
 <tr><td class="item">Euler 1747: the source theorem (Howe, Huffman, Kohlmeyer, Kruer)</td><td class="stat"><span class="chip c-unaudited">Unrefereed</span></td><td>A preprint from November 2026, produced primarily by an AI system under human direction. Its analytic part has not been checked outside its authors.</td><td>hexagonmath.org</td></tr>
-<tr><td class="item">Euler 1747: workflow failures in runs 7, 8 and 9</td><td class="stat"><span class="chip c-withdrawn">Corrected</span></td><td>Run 7: a name collision between two libraries. Run 8: a gate that compared a printed signature as text. Run 9: a harness time limit. None was a finding against the mathematics. Each was corrected by changing the workflow, not by weakening a check.</td><td><a href="euler.html">Euler page</a></td></tr>
+<tr><td class="item">Euler 1747: workflow failures in runs 7, 8 and 9</td><td class="stat"><span class="chip c-withdrawn">Corrected</span></td><td>Run 7: a name collision between two libraries. Run 8: a gate that compared a printed signature as text. Run 9: a harness time limit. None was a finding against the mathematics. Each was corrected by changing the workflow, not by weakening a check.</td><td><a href="reproducibility.html#euler">Reproducibility record</a></td></tr>
 <tr><td class="item">PHAT: no measured advantage over ordinary Lean</td><td class="stat"><span class="chip c-negative">Negative or inconclusive</span></td><td>Versions 0.3, 0.4, 0.4b and 0.5 negative; 0.6 context only; 0.7 inconclusive. Small pilots, one researcher.</td><td><a href="phat.html">PHAT page</a></td></tr>
-<tr><td class="item">AXLE theorem counts</td><td class="stat"><span class="chip c-unaudited">Unaudited</span></td><td>Stated by the founder in July 2026; not independently reproduced.</td><td><a href="research.html#axle">Research page</a></td></tr>
-<tr><td class="item">SLU; zero-knowledge verification</td><td class="stat"><span class="chip c-prospective">Prospective</span></td><td>Design discussion. Not implemented. Nothing tested.</td><td><a href="research.html">Research page</a></td></tr>
+<tr><td class="item">AXLE theorem counts</td><td class="stat"><span class="chip c-unaudited">Unaudited</span></td><td>Stated by the founder in July 2026; not independently reproduced.</td><td><a href="infrastructure.html#axle">Infrastructure page</a></td></tr>
+<tr><td class="item">SLU; zero-knowledge verification</td><td class="stat"><span class="chip c-prospective">Prospective</span></td><td>Design discussion. Not implemented. Nothing tested.</td><td><a href="infrastructure.html">Infrastructure page</a></td></tr>
+<tr><td class="item">AI4 Immigration prototype</td><td class="stat"><span class="chip c-checked">Tests pass</span> <span class="chip c-progress">Prototype</span></td><td>41 automated tests pass on synthetic cases in a preliminary local run. The tests check executable rules; they are not a Lean proof. Not a released product; not evaluated with real applicants; not legal advice.</td><td><a href="ai4.html#immigration">AI4 page</a></td></tr>
 </tbody></table></div>"""
 
 history = """<ul class="plain">
-<li><strong>7 December 2026.</strong> The homepage was redesigned. The previous homepage (last revised 30 October 2026) is kept unchanged at <a href="index-2026-10-30.html">index-2026-10-30.html</a>. The ledger below is the 30 October ledger, unmodified, followed by the additions above.</li>
+<li><strong>7 December 2026.</strong> The site was restructured into Research, Infrastructure, Products, Founder, Record and Collaborate, and the homepage redesigned. The previous homepage (last revised 30 October 2026) is kept unchanged at <a href="index-2026-10-30.html">index-2026-10-30.html</a>. The ledger below is the 30 October ledger, unmodified, followed by the additions above.</li>
 <li><strong>30 October 2026.</strong> The earlier April 2026 homepage was retired to <a href="index-legacy.html">index-legacy.html</a>. It stated goals and sales offers that later pages do not repeat; where they differ, the ledger governs.</li>
 <li><strong>Revision of the foundation text.</strong> The paper’s page was revised so that Theorem A(ii) no longer claims the winding integral is an integer.</li>
 <li><strong>V5 narrowing.</strong> The Coherence Bridge across seven domains, the helical-phase prediction, the extrudate-shape corollary and the clean-energy extension were withdrawn. A shared functional form is not a shared invariant.</li>
@@ -436,6 +527,59 @@ lake build CatGT                    # the Lean file, under the toolchain in lean
 page("integrity.html", "Research integrity ledger — dm3-lab",
      "The dm3-lab status ledger: what each claim is, how it was checked, its limits, and the corrections and withdrawals on the record.", integrity_body)
 
+# ----------------------------------------------------------------------------- reproducibility
+repro_body = head("Record · Reproducibility", "Records you can check.",
+  f"CI receipts, pinned toolchains, check scripts, and the complete history of the Euler verification workflow, failures included. Status as of {ASOF}.") + f"""
+<section class="rule-top" id="general"><div class="wrap"><div class="sec-head"><p class="kicker">General</p><h2>What is kept, and how to check it.</h2></div>
+<div class="two"><ul class="plain">
+<li><strong>CI receipts.</strong> Every Euler workflow run publishes logs and receipt artifacts. Receipts carry pinned toolchain versions, source hashes and declaration-specific axiom reports.</li>
+<li><strong>Axiom discipline.</strong> Only propext, Classical.choice and Quot.sound are accepted. A gate rejects anything else, and negative controls show that the gate can fail.</li>
+<li><strong>Ledger checker.</strong> <code>check_site.py</code> in the repository checks this site against its sources and fails on doctored inputs.</li></ul>
+<ul class="plain">
+<li><strong>PHAT research record.</strong> <a href="https://totogt.github.io/geometry/phat/research-record.html">Versioned results, including negative ones</a>.</li>
+<li><strong>AI4 Immigration prototype.</strong> 41 automated tests, run locally; they check executable rules only. See <a href="ai4.html#immigration">AI4</a>.</li>
+<li><strong>Archives.</strong> Superseded homepages are kept: <a href="archive.html">site archive</a>.</li></ul></div></div></section>
+
+<section class="rule-top" id="euler"><div class="wrap"><div class="sec-head"><p class="kicker">Euler formalization</p><h2>Technical record.</h2></div>
+<div class="narrow"><p>Summary for general readers: <a href="euler.html">Euler page</a>. This section holds the pipeline, the run history and the pins. The formal theorem is <code>F8Final.euler_1747_unconditional</code>; certification is pending.</p></div>
+
+<h3 style="margin-top:2rem">Three layers</h3>
+<div class="tablewrap"><table><thead><tr><th>Layer</th><th>Status</th><th>Evidence and limits</th></tr></thead><tbody>
+<tr><td class="item">Unconditional Lean kernel certification</td><td class="stat"><span class="chip c-pending">Pending</span></td><td>In two CI runs the final theorem compiled and its declaration-specific axiom reports listed only propext, Classical.choice and Quot.sound. The additional verification gate, which asserts the exact statement to the kernel and rejects deliberately wrong controls, has not yet been recorded as passed. It is the subject of run 10. Until that run and its receipts are read in full, no certification is claimed.</td></tr>
+<tr><td class="item">Fidelity of the formal statement to the original theorem</td><td class="stat"><span class="chip c-checked">Checked by reading</span></td><td>The formal predicate was compared with the wording of Theorem 1.1. A kernel-checked restatement is part of the pending gate.</td></tr>
+<tr><td class="item">Independent external mathematical review</td><td class="stat"><span class="chip c-open">Outstanding</span></td><td>No outside referee has reviewed the formalization or the source argument.</td></tr>
+</tbody></table></div>
+
+<h3 style="margin-top:2rem">Verification pipeline</h3>
+<div class="pipe">
+<div><h3>1. Dependency chain</h3><p>89 modules built with per-module receipts.</p><span class="chip c-checked">Passed in run 9</span></div>
+<div><h3>2. Certified checkpoint</h3><p>A previously certified build is restored, not rebuilt, and probed for reuse.</p><span class="chip c-checked">Passed in run 9</span></div>
+<div><h3>3. Final theorem</h3><p>Compiled afresh with declaration-specific axiom reports.</p><span class="chip c-checked">Passed in runs 8 and 9</span></div>
+<div><h3>4. Statement assertion and controls</h3><p>One Lean process; wrong statements must be rejected, an unauthorized axiom must fail the allow-list.</p><span class="chip c-pending">Run 10</span></div>
+<div><h3>5. External review</h3><p>Independent mathematicians read the statement and the argument.</p><span class="chip c-open">Outstanding</span></div>
+</div>
+<p class="cap" style="margin-top:.8rem">“Passed” means the named gate in the named run succeeded, as read from the run record. That says nothing yet about the theorem as a whole.</p>
+
+<h3 style="margin-top:2rem">Run history, including the failures</h3>
+{runs_html}
+<div class="callout"><strong>Reading the history.</strong> The failures in runs 7, 8 and 9 were failures of the verification infrastructure, not findings against the mathematics: a name collision between libraries, a text comparison in a gate, and a time limit. They are kept because the way a result was reached is part of the result. The authoritative list is the Actions page.</div>
+
+<h3 style="margin-top:2rem">Records and pins</h3>
+<div class="two"><ul class="plain">
+<li><a href="https://github.com/TOTOGT/DM3-lab/actions/workflows/f8-unconditional-euler.yml">Workflow runs</a> — every run, with step logs and receipts</li>
+<li><a href="https://github.com/TOTOGT/DM3-lab/actions/runs/47831471234">Run 9</a> — the last completed run when this page was prepared</li>
+<li><a href="https://github.com/TOTOGT/DM3-lab/actions/runs/47867017691">Run 10</a> — in progress when this page was prepared</li>
+<li><a href="https://github.com/TOTOGT/DM3-lab/tree/f8-unconditional-euler-ci">Branch f8-unconditional-euler-ci</a></li></ul>
+<ul class="plain">
+<li><a href="euler/index.html">Worked example (16 November 2026)</a>, kept as written</li>
+<li><a href="euler/Euler1747-referee-brief-v8.pdf">Referee brief, version 8</a> (PDF)</li>
+<li><a href="https://github.com/TOTOGT/DM3-lab/tree/main/euler">euler/ in the repository</a></li></ul></div>
+<p class="small" style="margin-top:1.2rem">Toolchain pins: Lean v4.35.0, Mathlib at commit 56a0058, the Ramanujan–Petersson development at commit dd91d58, Stacks at commit c496df0. The CI build restores a certified checkpoint instead of rebuilding a dependency closure of tens of thousands of modules, so it is not expected to run on a laptop; the receipts are the record for that build.</p>
+</div></section>
+"""
+page("reproducibility.html", "Reproducibility record — dm3-lab",
+     "CI receipts, pinned toolchains and the complete Euler verification run history, including failures.", repro_body)
+
 # --------------------------------------------------------------------------- publications
 pubs = [("Generative Contact Mechanics (GCM)", "Nogueira Grossi, P.", "Foundation text of the dm³ system. Zenodo, 2026. Submitted to a journal; no acceptance claimed.", '<a href="https://doi.org/10.5281/zenodo.20230610">doi:10.5281/zenodo.20230610</a>', chip("unaudited", "Theorems unaudited")),
         ("The Self-Trapping Selectivity Principle", "Nogueira Grossi, P.", "Zeolite shape selectivity with a Lean-checked core. Version 6, 24 September 2026.", '<a href="https://doi.org/10.5281/zenodo.22929142">doi:10.5281/zenodo.22929142</a>', chip("verified", "Core verified")),
@@ -463,45 +607,10 @@ pub_body = head("Publications and records", "Papers, open-source repositories an
 <ul class="plain narrow">{repo_rows}</ul>
 <p class="small" style="margin-top:1rem">Licences are stated in each repository. Text on this site is CC BY-NC-ND 4.0, as the papers.</p></div></section>
 
-<section class="rule-top" id="repro"><div class="wrap"><div class="sec-head"><p class="kicker">Reproducibility</p><h2>Records you can check.</h2></div>
-<div class="two"><ul class="plain">
-<li><strong>CI receipts.</strong> Every Euler workflow run publishes its logs and receipt artifacts: <a href="https://github.com/TOTOGT/DM3-lab/actions/workflows/f8-unconditional-euler.yml">workflow runs</a>. Receipts carry pinned toolchain versions, source hashes and declaration-specific axiom reports.</li>
-<li><strong>Pinned toolchains.</strong> Lean v4.35.0 with Mathlib at a fixed commit for the Euler build; the selectivity model is checked under its repository’s own pins.</li>
-<li><strong>Axiom discipline.</strong> Only propext, Classical.choice and Quot.sound are accepted. A gate script rejects anything else, and negative controls show that the gate can fail.</li></ul>
-<ul class="plain">
-<li><strong>Ledger checker.</strong> <code>check_site.py</code> in the repository checks this site’s ledger against its sources and fails on doctored inputs.</li>
-<li><strong>PHAT research record.</strong> <a href="https://totogt.github.io/geometry/phat/research-record.html">Versioned results, including negative ones</a>.</li>
-<li><strong>Archives.</strong> The superseded homepages are kept: <a href="archive.html">site archive</a>.</li></ul></div>
-<p class="small" style="margin-top:1.2rem">The Euler CI build restores a certified checkpoint instead of rebuilding a dependency closure of tens of thousands of modules, so it is not expected to run on a laptop. The receipts are the reproducibility record for that build.</p></div></section>
+
 """
 page("publications.html", "Publications and records — dm3-lab",
      "Papers, open-source repositories and reproducibility records published by dm3-lab.", pub_body)
-
-# --------------------------------------------------------------------------- partners
-partners_body = head("Partnerships and contact", "Institutional partnerships sought.",
-  "dm3-lab does not claim any partnership on this site. The following are the kinds of collaboration it is looking for.") + f"""
-<section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Sought</p><h2>Five kinds of partner.</h2></div>
-<div class="rows">
-{row("01", "Universities and mathematical research institutes", "Referees for the Euler formalization and its source theorem; independent audit of the foundation text’s four theorems; a host for visiting or joint work.", chip("open", "Sought"), "")}
-{row("02", "Formal-methods and Lean groups", "A credentialed witness to rebuild the AXLE corpus and confirm its theorem counts; review of the verification gate design; upstream contributions where they fit.", chip("open", "Sought"), "")}
-{row("03", "Research funders", "Support for operating the laboratory and for the experiments recorded on the PHAT page, including prospective collection where existing data cannot answer a question.", chip("open", "Sought"), "")}
-{row("04", "Commercial partners", "Organisations interested in applications of the AI4 platform, or in formal-verification and audit engagements.", chip("open", "Sought"), "")}
-{row("05", "Applied scientists", "Chemists and physicists with measured data for the selectivity model and the aperiodic-media work, which both wait on it.", chip("open", "Sought"), "")}
-</div></div></section>
-
-<section class="rule-top" id="contact"><div class="wrap"><div class="sec-head"><p class="kicker">Contact</p><h2>Write to the laboratory.</h2></div>
-<dl class="facts narrow">
-<dt>Email</dt><dd><a href="mailto:{EMAIL}">{EMAIL}</a></dd>
-<dt>Principal</dt><dd>Pablo Nogueira Grossi · ORCID <a href="https://orcid.org/0009-0000-6496-2186">0009-0000-6496-2186</a></dd>
-<dt>Location</dt><dd>Newark, New Jersey</dd>
-<dt>Code</dt><dd><a href="https://github.com/TOTOGT">github.com/TOTOGT</a></dd>
-<dt>Entity</dt><dd>dm3-lab is operated by G6 LLC.</dd>
-</dl>
-<p class="small narrow" style="margin-top:1.2rem">Please say which line of work you are writing about, and whether you are asking for review, access or collaboration.</p></div></section>
-"""
-page("partners.html", "Partnerships and contact — dm3-lab",
-     "Institutional partnerships sought by dm3-lab, and how to contact the laboratory.", partners_body)
-
 # --------------------------------------------------------------------------- archive
 arch_body = head("Archive", "Earlier versions of this site.",
   "Superseded pages are kept unchanged, so that what was said at the time can still be read.") + """
