@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""R9 gate checks for the F8Final compiler output and the F8Verify output.
+"""Gate checks for the F8Final compiler output and the consolidated F8Verify output (R10).
 
 usage: f8u_verify_gate.py final <F8Final.out>      (theorem-name line, three axiom reports, allow-list, error, sorry)
-       f8u_verify_gate.py verify <F8Verify.out>    (F8Verify compiled; two axiom reports on the assertion theorems; allow-list)
+       f8u_verify_gate.py verify <F8Verify.out>    (consolidated F8Verify output: positives, controls A/B markers, control C, DONE)
        f8u_verify_gate.py axioms <file> NAME...    (generic: each NAME has an allowed-axioms-only report)
 Exit 0 = PASS, 1 = FAIL. The printed theorem signature is deliberately NOT compared as text:
 the type is asserted by the Lean kernel in F8Verify.lean.
@@ -12,15 +12,20 @@ import re, sys
 STD = {"propext", "Classical.choice", "Quot.sound"}
 
 
+def axiom_set(t, name):
+    m = re.search(r"'%s' depends on axioms: \[([^\]]*)\]" % re.escape(name), t)
+    if not m:
+        return None
+    return {a.strip() for a in m.group(1).split(",") if a.strip()}
+
+
 def axiom_failures(t, names):
     fail = []
     for name in names:
-        m = re.search(r"'%s' depends on axioms: \[([^\]]*)\]" % re.escape(name), t)
-        if not m:
+        ax = axiom_set(t, name)
+        if ax is None:
             fail.append("missing axiom report " + name)
-            continue
-        ax = {a.strip() for a in m.group(1).split(",") if a.strip()}
-        if not ax <= STD:
+        elif not ax <= STD:
             fail.append("extra axioms in %s: %s" % (name, sorted(ax - STD)))
     return fail
 
@@ -45,8 +50,26 @@ def check_final(t):
 
 def check_verify(t):
     fail = common_failures(t)
+    # positive assertions keep only the standard axioms
     fail += axiom_failures(t, ("F8Verify.eulerGood_is_A", "F8Verify.statement_matches"))
+    # progress and controls A/B (rejection for the intended type mismatch is verified inside Lean; the markers prove it ran)
+    for marker in ("F8V PROGRESS start", "F8V CONTROL A REJECTED", "F8V CONTROL B REJECTED", "F8V PROGRESS DONE"):
+        if marker not in t:
+            fail.append("missing marker: " + marker)
+    # control C: its report must exist, show the unauthorized axiom, and be REJECTED by the allow-list
+    axc = axiom_set(t, "F8Verify.NegC.t")
+    if axc is None:
+        fail.append("control C: report for F8Verify.NegC.t missing")
+    elif "F8Verify.NegC.cheat" not in axc:
+        fail.append("control C: unauthorized axiom not visible in its report")
+    elif not axiom_failures(t, ("F8Verify.NegC.t",)):
+        fail.append("control C: unauthorized axiom was NOT rejected by the allow-list")
     return fail
+
+
+def timings(t):
+    ms = [int(x) for x in re.findall(r"mono_ms=(\d+)", t)]
+    return (max(ms) - min(ms)) if len(ms) >= 2 else None
 
 
 if __name__ == "__main__":
@@ -56,6 +79,7 @@ if __name__ == "__main__":
         fail = check_final(t)
     elif mode == "verify":
         fail = check_verify(t)
+        print("in_process_elaboration_ms=%s" % timings(t))
     elif mode == "axioms":
         fail = axiom_failures(t, sys.argv[3:])
     else:

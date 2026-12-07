@@ -549,33 +549,60 @@ jobs:
           # R9: error / sorry / theorem-name / three declaration-specific axiom reports / allow-list. The printed signature is NOT compared as text;
           # the type is asserted by the Lean kernel in the next step (F8Verify).
           python3 ../.github/scripts/f8u_verify_gate.py final ../f8-out/F8Final.out
-      - name: R9 kernel-checked statement assertion (F8Verify) and negative controls
+      - name: R10 preserve F8Final compilation evidence immediately (before the additional verification harness)
         if: env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS' && success()
-        working-directory: rp-cert
-        timeout-minutes: 20
         run: |
           set +e
-          set -uo pipefail
-          cp ../f8-final/F8Verify.lean ../f8-final/F8VerifyNegA.lean ../f8-final/F8VerifyNegB.lean ../f8-final/F8VerifyNegC.lean ../f8-out/
+          mkdir -p f8-evidence
+          cp f8-final/F8Final.lean f8-out/F8Final.out f8-evidence/ 2>/dev/null
+          cp f8-out/F8Final.olean f8-evidence/ 2>/dev/null
+          cp f8-final/F8Verify.lean .github/scripts/f8u_verify_gate.py f8-evidence/ 2>/dev/null
+          { echo "lean=$(cd rp-cert && lake env lean --version 2>/dev/null | head -1)"; echo "lean_toolchain_file=$(cat rp-cert/lean-toolchain 2>/dev/null)"; echo "rp=$(cat rp-commit.txt 2>/dev/null)"; echo "mathlib=$(cat mathlib-commit.txt 2>/dev/null)"; echo "stacks=$(cat stacks-commit.txt 2>/dev/null)"; echo "compat=a2d4cdfb9e6b"; echo "l9_ckpt_id=${CKPT_ID:-none}"; echo "workflow_sha=$GITHUB_SHA"; echo "run_id=$GITHUB_RUN_ID"; } > f8-evidence/PINS.txt
+          cp rp-cert/lake-manifest.json rp-cert/RPCert/SinglePrime.lean f8-evidence/ 2>/dev/null
+          ( cd f8-evidence && sha256sum * > SHA256SUMS )
+          { echo "### F8Final evidence preserved before the verification harness (artifact f8u-final-evidence)"; echo '```'; cat f8-evidence/SHA256SUMS; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          test -s f8-evidence/F8Final.olean || { echo "F8Final.olean missing from the evidence set"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS' && success()
+        with:
+          name: f8u-final-evidence
+          path: f8-evidence/
+          if-no-files-found: error
+          retention-days: 90
+      - name: R10 consolidated kernel-checked verification (ONE Lean process - F8Verify assertions and negative controls A, B, C)
+        if: env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS' && success()
+        working-directory: rp-cert
+        timeout-minutes: 40
+        run: |
+          set +e
+          cp ../f8-final/F8Verify.lean ../f8-out/
           test -f ../f8-out/F8Final.olean || { echo "F8Final.olean missing"; echo "RP_STATUS=FAIL_F8VERIFY" >> "$GITHUB_ENV"; exit 1; }
           LP="$(lake env printenv LEAN_PATH):$GITHUB_WORKSPACE/euler-oleans:$GITHUB_WORKSPACE/f8-out"
-          lean_c() { lake env env LEAN_PATH="$LP" lean --root=../f8-out "$1" > "$2" 2>&1; }
-          lean_c ../f8-out/F8Verify.lean ../f8-out/F8Verify.out; rcv=$?
-          lean_c ../f8-out/F8VerifyNegA.lean ../f8-out/F8VerifyNegA.out; rca=$?
-          lean_c ../f8-out/F8VerifyNegB.lean ../f8-out/F8VerifyNegB.out; rcb=$?
-          lean_c ../f8-out/F8VerifyNegC.lean ../f8-out/F8VerifyNegC.out; rcc=$?
-          echo "f8verify_rc=$rcv negA_rc=$rca negB_rc=$rcb negC_rc=$rcc" | tee -a "$GITHUB_STEP_SUMMARY"
-          { echo "### F8Verify (kernel-checked statement assertion), verbatim"; echo '```'; cat ../f8-out/F8Verify.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          prog=../f8-out/F8Verify.progress
+          t0=$(date +%s)
+          echo "F8V-SHELL start $(date -u +%H:%M:%S)" | tee "$prog"
+          # heartbeat: every 2 minutes, elapsed time and the last lines of compiler output, so that a timeout still leaves diagnostic evidence
+          ( while sleep 120; do { echo "F8V-SHELL heartbeat $(date -u +%H:%M:%S) elapsed=$(( $(date +%s) - t0 ))s"; tail -n 3 ../f8-out/F8Verify.out 2>/dev/null; } | tee -a "$prog"; done ) &
+          hb=$!
+          # one process imports the certified environment ONCE; 35-minute in-script limit leaves time to print diagnostics inside the 40-minute step limit
+          timeout --kill-after=30 2100 lake env env LEAN_PATH="$LP" lean --root=../f8-out ../f8-out/F8Verify.lean > ../f8-out/F8Verify.out 2>&1
+          rcv=$?
+          kill $hb 2>/dev/null
+          [ "$rcv" -eq 0 ] || pkill -f 'F8Verify.lean' 2>/dev/null
+          wall=$(( $(date +%s) - t0 ))
+          echo "f8verify_rc=$rcv wall_s=$wall (rc 124 = the 35-minute in-script limit)" | tee -a "$prog" "$GITHUB_STEP_SUMMARY"
+          { echo "### F8Verify (single process) verbatim output"; echo '```'; cat ../f8-out/F8Verify.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cat ../f8-out/F8Verify.out
           fail=0
-          [ "$rcv" -eq 0 ] || { echo "F8Verify did not elaborate: the certified theorem does not have the asserted type"; fail=1; }
-          python3 ../.github/scripts/f8u_verify_gate.py verify ../f8-out/F8Verify.out || fail=1
-          # negative controls: each must be rejected, otherwise the verification harness cannot be trusted
-          { [ "$rca" -ne 0 ] && grep -qi error ../f8-out/F8VerifyNegA.out; } || { echo "NEGATIVE CONTROL A (wrong conclusion) was NOT rejected"; fail=1; }
-          { [ "$rcb" -ne 0 ] && grep -qi error ../f8-out/F8VerifyNegB.out; } || { echo "NEGATIVE CONTROL B (extra hypothesis) was NOT rejected"; fail=1; }
-          if python3 ../.github/scripts/f8u_verify_gate.py axioms ../f8-out/F8VerifyNegC.out F8VerifyNegC.t; then echo "NEGATIVE CONTROL C (unauthorized axiom) was NOT rejected"; fail=1; fi
+          [ "$rcv" -eq 0 ] || { echo "F8Verify did not complete cleanly (rc=$rcv)"; fail=1; }
+          python3 ../.github/scripts/f8u_verify_gate.py verify ../f8-out/F8Verify.out > ../f8-out/F8Verify.gate.txt 2>&1; grc=$?
+          cat ../f8-out/F8Verify.gate.txt | tee -a "$prog"
+          [ "$grc" -eq 0 ] || fail=1
+          # timing record for the PHAT Lean repeated-import observation: wall (measured by the shell), in-process elaboration (measured by Lean markers), difference = import and process start (derived)
+          inproc=$(grep -o 'in_process_elaboration_ms=[0-9]*' ../f8-out/F8Verify.gate.txt | head -1 | cut -d= -f2)
+          [ -n "$inproc" ] && echo "TIMING wall_s=$wall in_process_elaboration_ms=$inproc derived_import_and_start_s=$(( wall - inproc / 1000 ))" | tee -a "$prog" "$GITHUB_STEP_SUMMARY"
           [ "$fail" -eq 0 ] || { echo "RP_STATUS=FAIL_F8VERIFY" >> "$GITHUB_ENV"; exit 1; }
-          echo "F8VERIFY GATE PASS" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "F8VERIFY GATE PASS" | tee -a "$prog" "$GITHUB_STEP_SUMMARY"
       - name: classification receipt, storage summary and diagnostics (always)
         if: always()
         run: |
@@ -589,12 +616,13 @@ jobs:
           if [ -f rep/df-points.tsv ]; then { echo "### storage points (phase, size, used, avail bytes)"; echo '```'; cat rep/df-points.tsv; echo '```'; echo '```'; cat rep/measured.env 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
           [ -f rep/monitor.tsv ] && tail -n 20 rep/monitor.tsv > receipt/rep/monitor-tail.tsv || true
           cp rep/*.txt rep/*.md rep/*.tsv rep/*.env rep/*.json rep/*.log rep/*.jsonl receipt/rep/ 2>/dev/null || true
-          sha256sum f8-final/F8Final.lean f8-final/F8Verify.lean f8-final/F8VerifyNegA.lean f8-final/F8VerifyNegB.lean f8-final/F8VerifyNegC.lean .github/scripts/f8u_verify_gate.py rp-cert/RPCert/SinglePrime.lean rp-cert/lake-manifest.json f8-out/F8Final.olean 2>/dev/null | tee receipt/sha256.txt
+          sha256sum f8-final/F8Final.lean f8-final/F8Verify.lean .github/scripts/f8u_verify_gate.py rp-cert/RPCert/SinglePrime.lean rp-cert/lake-manifest.json f8-out/F8Final.olean 2>/dev/null | tee receipt/sha256.txt
           cp f8-final/F8Final.lean f8-final/F8Verify.lean receipt/ 2>/dev/null || true
           cp f8-out/F8Final.olean receipt/ 2>/dev/null || true
           { echo "lean=$(cat rp-cert/lean-toolchain 2>/dev/null)"; echo "rp=$(cat rp-commit.txt 2>/dev/null)"; echo "mathlib=$(cat mathlib-commit.txt 2>/dev/null)"; echo "stacks=$(cat stacks-commit.txt 2>/dev/null)"; echo "compat=a2d4cdfb9e6b"; echo "l9_ckpt_id=${CKPT_ID:-none}"; echo "workflow_sha=$GITHUB_SHA"; } > receipt/PINS.txt
           cp rp-commit.txt mathlib-commit.txt stacks-commit.txt receipt/ 2>/dev/null || true
-          cp f8-out/*.out receipt/ 2>/dev/null || true   # F8Final.out, F8Verify.out and the negative-control outputs
+          cp f8-out/*.out f8-out/F8Verify.progress f8-out/F8Verify.gate.txt receipt/ 2>/dev/null || true   # F8Final.out, F8Verify.out, progress and gate record
+          cp -r f8-evidence receipt/f8-evidence 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
