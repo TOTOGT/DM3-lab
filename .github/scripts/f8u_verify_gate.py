@@ -15,8 +15,8 @@ STD = {"propext", "Classical.choice", "Quot.sound"}
 def axiom_set(t, name):
     """Require exactly one complete, line-anchored report for a target."""
     prefix = r"^'" + re.escape(name) + r"' "
-    starts = list(re.finditer(prefix + r"(?:depends on axioms:|does not depend on any axioms)", t, re.M))
-    if len(starts) != 1:
+    starts = list(re.finditer(prefix[1:] + r"(?:depends on axioms:|does not depend on any axioms)", t))
+    if len(starts) != 1 or (starts[0].start() != 0 and t[starts[0].start() - 1] != "\n"):
         return None
     tail = t[starts[0].start():]
     if re.match(prefix + r"does not depend on any axioms[ \t]*$", tail):
