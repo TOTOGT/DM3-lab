@@ -192,7 +192,7 @@ def tiers_html():
 # ----------------------------------------------------------------------------- home
 home_status = """<div class="tablewrap"><table>
 <thead><tr><th>Subject</th><th>Status</th><th>As of 7 December 2026</th></tr></thead><tbody>
-<tr><td class="item">Euler mathematical formalization</td><td class="stat"><span class="chip c-pending">Certification pending</span></td><td>The final verification run was in progress when this page was prepared. The theorem is not described as certified until every gate has passed and the record is published. <a href="euler.html">Details</a></td></tr>
+<tr><td class="item">Euler mathematical formalization</td><td class="stat"><span class="chip c-verified">Kernel check passed in CI</span></td><td>The final theorem and every gate of the verification workflow passed in run 10 (7 December 2026), with only the standard axioms. Fidelity to the source theorem is checked by reading; independent external review is outstanding. <a href="euler.html">Details</a></td></tr>
 <tr><td class="item">PHAT</td><td class="stat"><span class="chip c-negative">Negative or inconclusive</span></td><td>No measured advantage over ordinary Lean has been shown. Small pilots by one researcher. <a href="phat.html">Details</a></td></tr>
 <tr><td class="item">AXLE theorem counts</td><td class="stat"><span class="chip c-unaudited">Unaudited</span></td><td>Figures are the founder’s; an independent witness is sought. <a href="infrastructure.html#axle">Details</a></td></tr>
 <tr><td class="item">SLU, zero-knowledge certification</td><td class="stat"><span class="chip c-prospective">Prospective</span></td><td>Design discussion only. Neither is implemented.</td></tr>
@@ -258,7 +258,7 @@ block("po", "01", "Principia Orthogona", chip("progress", "Ongoing") + " " + chi
 <p><strong>Not claimed.</strong> The four theorems of the foundation text have not been independently audited or formalized.</p>
 {connect("Supplies the mathematical language the laboratory works in. No product on this site depends on it.")}</div>
 <figure class="illus">{helix_svg()}<figcaption class="cap">Illustration: a curve winding upward over a circle, the kind of orbit a contact flow can carry. Computed, not data.</figcaption></figure></div>""") + \
-block("euler", "02", "Euler mathematical formalization", chip("pending", "Certification pending"),
+block("euler", "02", "Euler mathematical formalization", chip("verified", "Kernel check passed in CI") + " " + chip("open", "External review outstanding"),
   f"""<p>A Lean 4 formalization of Euler’s 1747 statement on sums of two integers whose prime factors are all congruent to 1 modulo 4. The mathematical result it targets is due to other authors; the formalization is dm3-lab’s.</p>
 <p><a href="euler.html">Objective, status and attribution →</a> · <a href="reproducibility.html#euler">Full technical record →</a></p>
 {connect("Euler is where the laboratory met its verification problems in practice: checking that a formal statement says what the source says, composing separately built libraries, and keeping a receipt for every step. These motivated the infrastructure work on AXLE, PHAT and SLU.")}""") + \
@@ -278,7 +278,7 @@ page("research.html", "Research — dm3-lab",
 
 # ----------------------------------------------------------------------------- euler (institutional)
 euler_body = head("Research · Euler mathematical formalization", "Euler’s 1747 statement, formalized in Lean 4.",
-  f"A machine-checked formalization effort. Status as of {ASOF}: certification pending.") + f"""
+  f"A machine-checked formalization effort. Status as of {ASOF}: the Lean kernel check passed in continuous integration (run 10); external review is outstanding.") + f"""
 <section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Objective</p><h2>What the project sets out to do.</h2></div>
 <div class="narrow">
 <p>The classical statement is that every positive integer congruent to 2 modulo 4 is a sum of two positive integers whose prime factors are all congruent to 1 modulo 4. The number 1 counts, which covers 2 = 1 + 1. The formal theorem is <code>F8Final.euler_1747_unconditional</code>.</p>
@@ -287,8 +287,8 @@ euler_body = head("Research · Euler mathematical formalization", "Euler’s 174
 
 <section class="rule-top"><div class="wrap"><div class="sec-head"><p class="kicker">Current verified status</p><h2>Three layers, not one claim.</h2></div>
 <div class="tablewrap"><table><thead><tr><th>Layer</th><th>Status</th><th>Where it stands</th></tr></thead><tbody>
-<tr><td class="item">Lean kernel certification</td><td class="stat"><span class="chip c-pending">Pending</span></td><td>The final theorem has compiled in continuous integration with only the standard axioms. The additional verification gate that asserts the exact statement to the kernel and rejects deliberately wrong controls has not yet been recorded as passed. No certification is claimed.</td></tr>
-<tr><td class="item">Fidelity to the original theorem</td><td class="stat"><span class="chip c-checked">Checked by reading</span></td><td>The formal definition was compared with the wording of the source theorem. A kernel-checked restatement is part of the pending gate.</td></tr>
+<tr><td class="item">Lean kernel check</td><td class="stat"><span class="chip c-verified">Passed in CI</span></td><td>In run 10 the final theorem compiled with only the three standard axioms, the exact statement was asserted to the kernel, two deliberately wrong statements were rejected, and a theorem using an unauthorized axiom was rejected by the allow-list. This is a continuous-integration result read from the run record; it does not settle the layers below.</td></tr>
+<tr><td class="item">Fidelity to the original theorem</td><td class="stat"><span class="chip c-checked">Checked by reading</span></td><td>The formal definition was compared with the wording of the source theorem. The kernel-checked restatement in run 10 shows the Lean predicate equals the stated one; whether that predicate expresses the source theorem is the part checked by reading.</td></tr>
 <tr><td class="item">Independent external review</td><td class="stat"><span class="chip c-open">Outstanding</span></td><td>No outside referee has reviewed the formalization or the source argument. Reviewers are sought; see <a href="collaborate.html">collaboration</a>.</td></tr>
 </tbody></table></div>
 <p class="cap" style="margin-top:.8rem">The full step-by-step record, including the failed workflow runs and how each was corrected, is in the <a href="reproducibility.html#euler">reproducibility record</a>.</p></div></section>
@@ -315,7 +315,7 @@ euler_body = head("Research · Euler mathematical formalization", "Euler’s 174
 <li><a href="https://github.com/TOTOGT/DM3-lab/tree/main/euler">euler/ in the repository</a></li></ul></div></div></section>
 """
 page("euler.html", "Euler mathematical formalization — dm3-lab",
-     "Objective, current verified status, attribution and significance of dm3-lab's Lean 4 formalization of Euler's 1747 statement. Certification pending.", euler_body)
+     "Objective, current verified status, attribution and significance of dm3-lab's Lean 4 formalization of Euler's 1747 statement. The Lean kernel check passed in continuous integration (run 10); external review is outstanding.", euler_body)
 
 # ----------------------------------------------------------------------------- infrastructure
 infra_body = head("dm3-lab — Infrastructure", "Tools for checking claims.",
@@ -432,7 +432,7 @@ runs = [("#1", "f49a2b7", "Failed", "c-negative", "Workflow introduced; not summ
         ("#7", "568de3f", "Failed", "c-negative", "Composition failed because two libraries declare the same root-level name, phiSh. An infrastructure (composability) failure, not a proof failure."),
         ("#8", "8672846", "Failed", "c-negative", "Theorem compiled with only standard axioms; the workflow’s gate compared a printed type signature as text and rejected a correct signature written in another binder form. A defect in the gate."),
         ("#9", "eae7fd9", "Failed", "c-negative", "Theorem compiled again and the corrected gate passed. A verification harness that started four separate Lean processes exceeded its time limit. A defect in the workflow design."),
-        ("#10", "46c6cae", "In progress when prepared", "c-pending", "Single-process verification harness, with the compilation evidence preserved before the harness starts.")]
+        ("#10", "46c6cae", "Passed", "c-verified", "Single-process verification harness (560 s wall time, mostly import). Final theorem compiled with only standard axioms; statement assertion passed; negative controls rejected; evidence preserved before the harness; verdict job succeeded. 40 min 27 s in total.")]
 runs_html = '<div class="tablewrap"><table><thead><tr><th>Run</th><th>Commit</th><th>Outcome</th><th>What it showed</th></tr></thead><tbody>' + "".join(
     '<tr><td class="item">%s</td><td><code>%s</code></td><td class="stat"><span class="chip %s">%s</span></td><td>%s</td></tr>' % (a, b, d, c, e) for a, b, c, d, e in runs) + '</tbody></table></div>'
 
@@ -481,7 +481,7 @@ page("phat.html", "PHAT and SLU — dm3-lab",
 ledger = open(os.path.join(ROOT, "assets", "ledger_table.html"), encoding="utf-8").read()
 additions = """<div class="tablewrap"><table><thead><tr><th>Claim</th><th>Status</th><th>What the record is, and its limits</th><th>Source</th></tr></thead><tbody>
 <tr><td class="item">Euler 1747: the final theorem compiles in CI with only the three standard axioms</td><td class="stat"><span class="chip c-checked">Checked by CI</span></td><td>Read from the logs of runs 8 and 9: the declaration-specific axiom reports list propext, Classical.choice and Quot.sound. This is compilation evidence. It is not certification: the additional statement assertion and negative controls had not completed.</td><td>Actions, runs 8 and 9</td></tr>
-<tr><td class="item">Euler 1747: unconditional Lean certification</td><td class="stat"><span class="chip c-pending">Pending</span></td><td>Run 10 is the first run of the single-process verification gate. No certification is claimed until it and its receipts have been read in full.</td><td>Actions, run 10</td></tr>
+<tr><td class="item">Euler 1747: Lean kernel check in CI</td><td class="stat"><span class="chip c-verified">Passed in CI</span></td><td>Run 10 passed every gate of the workflow: 89 of 89 modules, certified checkpoint reused, final theorem with only the three standard axioms, exact statement assertion, negative controls rejected. Read from the run page on 7 December 2026; the receipt archive was not yet downloaded and inspected. Not a statement about the source theorem’s mathematics, which is unrefereed.</td><td>Actions, run 10</td></tr>
 <tr><td class="item">Euler 1747: the source theorem (Howe, Huffman, Kohlmeyer, Kruer)</td><td class="stat"><span class="chip c-unaudited">Unrefereed</span></td><td>A preprint from November 2026, produced primarily by an AI system under human direction. Its analytic part has not been checked outside its authors.</td><td>hexagonmath.org</td></tr>
 <tr><td class="item">Euler 1747: workflow failures in runs 7, 8 and 9</td><td class="stat"><span class="chip c-withdrawn">Corrected</span></td><td>Run 7: a name collision between two libraries. Run 8: a gate that compared a printed signature as text. Run 9: a harness time limit. None was a finding against the mathematics. Each was corrected by changing the workflow, not by weakening a check.</td><td><a href="reproducibility.html#euler">Reproducibility record</a></td></tr>
 <tr><td class="item">PHAT: no measured advantage over ordinary Lean</td><td class="stat"><span class="chip c-negative">Negative or inconclusive</span></td><td>Versions 0.3, 0.4, 0.4b and 0.5 negative; 0.6 context only; 0.7 inconclusive. Small pilots, one researcher.</td><td><a href="phat.html">PHAT page</a></td></tr>
@@ -545,8 +545,8 @@ repro_body = head("Record · Reproducibility", "Records you can check.",
 
 <h3 style="margin-top:2rem">Three layers</h3>
 <div class="tablewrap"><table><thead><tr><th>Layer</th><th>Status</th><th>Evidence and limits</th></tr></thead><tbody>
-<tr><td class="item">Unconditional Lean kernel certification</td><td class="stat"><span class="chip c-pending">Pending</span></td><td>In two CI runs the final theorem compiled and its declaration-specific axiom reports listed only propext, Classical.choice and Quot.sound. The additional verification gate, which asserts the exact statement to the kernel and rejects deliberately wrong controls, has not yet been recorded as passed. It is the subject of run 10. Until that run and its receipts are read in full, no certification is claimed.</td></tr>
-<tr><td class="item">Fidelity of the formal statement to the original theorem</td><td class="stat"><span class="chip c-checked">Checked by reading</span></td><td>The formal predicate was compared with the wording of Theorem 1.1. A kernel-checked restatement is part of the pending gate.</td></tr>
+<tr><td class="item">Lean kernel check</td><td class="stat"><span class="chip c-verified">Passed in CI</span></td><td>Run 10: final theorem compiled with declaration-specific axiom reports listing only propext, Classical.choice and Quot.sound; the statement assertion and negative controls A and B (rejected by the kernel) and C (rejected by the axiom allow-list) behaved as required; verdict job succeeded. Read from the run page; the receipt archive is preserved as an artifact.</td></tr>
+<tr><td class="item">Fidelity of the formal statement to the original theorem</td><td class="stat"><span class="chip c-checked">Checked by reading</span></td><td>The formal predicate was compared with the wording of Theorem 1.1. The kernel-checked restatement in run 10 shows the Lean predicate equals the stated one; whether that predicate expresses the source theorem is the part checked by reading.</td></tr>
 <tr><td class="item">Independent external mathematical review</td><td class="stat"><span class="chip c-open">Outstanding</span></td><td>No outside referee has reviewed the formalization or the source argument.</td></tr>
 </tbody></table></div>
 
@@ -555,7 +555,7 @@ repro_body = head("Record · Reproducibility", "Records you can check.",
 <div><h3>1. Dependency chain</h3><p>89 modules built with per-module receipts.</p><span class="chip c-checked">Passed in run 9</span></div>
 <div><h3>2. Certified checkpoint</h3><p>A previously certified build is restored, not rebuilt, and probed for reuse.</p><span class="chip c-checked">Passed in run 9</span></div>
 <div><h3>3. Final theorem</h3><p>Compiled afresh with declaration-specific axiom reports.</p><span class="chip c-checked">Passed in runs 8 and 9</span></div>
-<div><h3>4. Statement assertion and controls</h3><p>One Lean process; wrong statements must be rejected, an unauthorized axiom must fail the allow-list.</p><span class="chip c-pending">Run 10</span></div>
+<div><h3>4. Statement assertion and controls</h3><p>One Lean process; wrong statements must be rejected, an unauthorized axiom must fail the allow-list.</p><span class="chip c-verified">Passed in run 10</span></div>
 <div><h3>5. External review</h3><p>Independent mathematicians read the statement and the argument.</p><span class="chip c-open">Outstanding</span></div>
 </div>
 <p class="cap" style="margin-top:.8rem">“Passed” means the named gate in the named run succeeded, as read from the run record. That says nothing yet about the theorem as a whole.</p>
@@ -568,7 +568,7 @@ repro_body = head("Record · Reproducibility", "Records you can check.",
 <div class="two"><ul class="plain">
 <li><a href="https://github.com/TOTOGT/DM3-lab/actions/workflows/f8-unconditional-euler.yml">Workflow runs</a> — every run, with step logs and receipts</li>
 <li><a href="https://github.com/TOTOGT/DM3-lab/actions/runs/47831471234">Run 9</a> — the last completed run when this page was prepared</li>
-<li><a href="https://github.com/TOTOGT/DM3-lab/actions/runs/47867017691">Run 10</a> — in progress when this page was prepared</li>
+<li><a href="https://github.com/TOTOGT/DM3-lab/actions/runs/47867017691">Run 10</a> — passed all gates, 7 December 2026</li>
 <li><a href="https://github.com/TOTOGT/DM3-lab/tree/f8-unconditional-euler-ci">Branch f8-unconditional-euler-ci</a></li></ul>
 <ul class="plain">
 <li><a href="euler/index.html">Worked example (16 November 2026)</a>, kept as written</li>
