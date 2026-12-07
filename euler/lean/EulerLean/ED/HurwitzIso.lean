@@ -82,7 +82,7 @@ def pHom (hodd : Odd p) : Sh →+ Lam 1 where
 /-- the combined homomorphism `Sh → (ℤ/2)² × M₂(ℤ/p²)` -/
 def Ghom (hodd : Odd p) :
     Sh →+ (ZMod 2 × ZMod 2) × Matrix (Fin 2) (Fin 2) (ZMod (p ^ 2)) :=
-  phiSh.prod ((Rhom p x' y').comp (pHom p hodd))
+  EulerLean.Hurwitz.phiSh.prod ((Rhom p x' y').comp (pHom p hodd))
 
 end
 

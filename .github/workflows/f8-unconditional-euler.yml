@@ -528,6 +528,41 @@ jobs:
           mkdir -p euler-oleans && tar --zstd -xf euler-oleans-dl/euler-oleans.tar.zst -C euler-oleans
           ls euler-oleans/*.olean | wc -l
           test -f euler-oleans/F8Join.olean; test -f euler-oleans/HurwitzL8g.olean; test -f euler-oleans/EDd6.olean
+      - name: R8 declaration-name collision inventory (diagnostic only, never fails the job; lists EVERY clash, not just the first one Lean reports)
+        if: env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS'
+        working-directory: rp-cert
+        timeout-minutes: 25
+        continue-on-error: true   # a timeout or failure here must never block the F8Final compile
+        run: |
+          set +e   # diagnostic: no outcome of this step may stop the F8Final compile below
+          set -uo pipefail
+          mkdir -p ../f8-out ../inventory
+          cp ../.github/scripts/decl_inventory.lean ../f8-out/decl_inventory.lean
+          LP="$(lake env printenv LEAN_PATH):$GITHUB_WORKSPACE/euler-oleans"
+          ls ../euler-oleans/*.olean | sed 's|.*/||; s|\.olean$||' > ../inventory/euler-modules.txt
+          # Euler side: the transitive imports of the two modules F8Final imports; only the declarations of the Euler modules are listed
+          lake env env LEAN_PATH="$LP" lean --root=../f8-out --run ../f8-out/decl_inventory.lean ../inventory/euler-side.tsv list ../inventory/euler-modules.txt HurwitzL8g EDd6 > ../inventory/euler-side.log 2>&1; echo "euler-side rc=$?" | tee -a "$GITHUB_STEP_SUMMARY"
+          # RP side: the transitive imports of RPCert.SinglePrime; the declarations of StacksFrontier, StacksCore, TauCeti, RamanujanPetersson and RPCert are listed
+          lake env env LEAN_PATH="$LP" lean --root=../f8-out --run ../f8-out/decl_inventory.lean ../inventory/rp-side.tsv prefix StacksFrontier,StacksCore,TauCeti,RamanujanPetersson,RPCert RPCert.SinglePrime > ../inventory/rp-side.log 2>&1; echo "rp-side rc=$?" | tee -a "$GITHUB_STEP_SUMMARY"
+          tail -n 3 ../inventory/euler-side.log ../inventory/rp-side.log
+          if [ -s ../inventory/euler-side.tsv ] && [ -s ../inventory/rp-side.tsv ]; then
+            python3 ../.github/scripts/decl_collisions.py ../inventory/euler-side.tsv ../inventory/rp-side.tsv ../inventory/euler-side.tsv.modules ../inventory/rp-side.tsv.modules ../inventory/collisions.txt > ../inventory/collisions.stdout 2>&1
+            { echo "### R8 declaration-name collision inventory"; echo '```'; head -c 9000 ../inventory/collisions.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "inventory incomplete: see inventory/*.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          # reusable artifact: the RP side is fixed by the certified L9 pins, so it can be compared with any later Euler-side inventory without restoring L9
+          sha256sum ../inventory/rp-side.tsv > ../inventory/rp-side.sha256 2>/dev/null
+          zstd -q -T0 -3 ../inventory/rp-side.tsv -o ../inventory/rp-side.tsv.zst 2>/dev/null && rm -f ../inventory/rp-side.tsv
+          printf 'rp=%s\nmathlib=%s\nstacks=%s\ncompat=a2d4cdfb9e6b\nl9_ckpt_id=%s\n' "$(cat ../rp-commit.txt 2>/dev/null)" "$(cat ../mathlib-commit.txt 2>/dev/null)" "$(cat ../stacks-commit.txt 2>/dev/null)" "${CKPT_ID:-none}" > ../inventory/PINS.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS'
+        with:
+          name: f8u-decl-inventory
+          path: inventory/
+          if-no-files-found: warn
+          retention-days: 90
       - name: Compile F8Final afresh and gate (certified theorem imported, not assumed)
         if: env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS'
         working-directory: rp-cert

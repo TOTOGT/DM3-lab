@@ -46,22 +46,22 @@ theorem phi2_surj_Sh : ∀ y : ZMod 2 × ZMod 2, ∃ m ∈ Sh, phi2 m = y := by
     simp [phi2]; try decide
 
 /-- parity reduction restricted to `Sh` -/
-def phiSh : Sh →+ ZMod 2 × ZMod 2 := phi2.comp Sh.subtype
+def EulerLean.Hurwitz.phiSh : Sh →+ ZMod 2 × ZMod 2 := phi2.comp Sh.subtype
 
-theorem phiSh_ker : phiSh.ker = (Lam 1).addSubgroupOf Sh := by
+theorem EulerLean.Hurwitz.phiSh_ker : EulerLean.Hurwitz.phiSh.ker = (Lam 1).addSubgroupOf Sh := by
   ext ⟨m, hm⟩
   simp only [AddMonoidHom.mem_ker, AddSubgroup.mem_addSubgroupOf]
   exact phi2_ker hm
 
-theorem phiSh_surj : Function.Surjective phiSh := by
+theorem EulerLean.Hurwitz.phiSh_surj : Function.Surjective EulerLean.Hurwitz.phiSh := by
   intro y
   obtain ⟨m, hm, h⟩ := phi2_surj_Sh y
   exact ⟨⟨m, hm⟩, h⟩
 
 /-- **Explicit additive equivalence** `Sh / Lam 1 ≃+ (ℤ/2)²`. -/
 def D2equiv : (Sh ⧸ (Lam 1).addSubgroupOf Sh) ≃+ ZMod 2 × ZMod 2 :=
-  (QuotientAddGroup.quotientAddEquivOfEq phiSh_ker.symm).trans
-    (QuotientAddGroup.quotientKerEquivOfSurjective phiSh phiSh_surj)
+  (QuotientAddGroup.quotientAddEquivOfEq EulerLean.Hurwitz.phiSh_ker.symm).trans
+    (QuotientAddGroup.quotientKerEquivOfSurjective EulerLean.Hurwitz.phiSh EulerLean.Hurwitz.phiSh_surj)
 
 /-- **Quadratic values on the classes**: `q₁(m) ≡ 0` if `phi2 m = 0`, else `≡ 1/2` (mod ℤ). -/
 theorem q1_values {m : Fin 4 → ℤ} (hm : m ∈ Sh) :
@@ -125,7 +125,7 @@ theorem q_embed {p : ℕ} (hp : Odd p) (m : Fin 4 → ℤ) :
 
 #print axioms phi2_ker
 #print axioms phi2_surj_Sh
-#print axioms phiSh_ker
+#print axioms EulerLean.Hurwitz.phiSh_ker
 #print axioms D2equiv
 #print axioms q1_values
 #print axioms q_embed

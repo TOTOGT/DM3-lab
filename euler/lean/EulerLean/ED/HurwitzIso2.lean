@@ -27,10 +27,10 @@ theorem Ghom_ker (hodd : Odd p) :
     (Ghom p x' y' hodd).ker = (Lam p).addSubgroupOf Sh := by
   ext ⟨m, hm⟩
   simp only [AddMonoidHom.mem_ker, AddSubgroup.mem_addSubgroupOf]
-  show (phiSh ⟨m, hm⟩, (Rhom p x' y') (pHom p hodd ⟨m, hm⟩)) = 0 ↔ m ∈ Lam p
+  show (EulerLean.Hurwitz.phiSh ⟨m, hm⟩, (Rhom p x' y') (pHom p hodd ⟨m, hm⟩)) = 0 ↔ m ∈ Lam p
   rw [Prod.ext_iff]
   simp only [Prod.fst_zero, Prod.snd_zero]
-  have hphi : phiSh ⟨m, hm⟩ = phi2 m := rfl
+  have hphi : EulerLean.Hurwitz.phiSh ⟨m, hm⟩ = phi2 m := rfl
   rw [hphi, phi2_ker hm]
   have hw : (1 - (p : ℤ) ^ 2) • m ∈ Lam 1 := (primary_decomp hodd m).2
   have hR : (Rhom p x' y') (pHom p hodd ⟨m, hm⟩) = red_p_sq p x' y' (toQ ((1 - (p : ℤ) ^ 2) • m)) := rfl

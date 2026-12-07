@@ -12,6 +12,8 @@ import hashlib, re, subprocess, sys
 BASE = sys.argv[1]
 RP_TREE = "77082df4f0419c880d9e2f4259b184646f16b924"
 def sh(*a): return subprocess.check_output(a, text=True)
+# R8 (after CI run 47748426723: F8Final import failed, root-level `phiSh` is declared both by HurwitzTwo and by StacksFrontier ModuleAdjunction): identifier rename register REN below.
+#   Each entry (new, old) is a pure identifier substitution; reversing it textually must reproduce the registered 4.32 hash exactly, so no other byte may differ.
 # R6 (after CI run 47738936061: HurwitzL8d one_mem_strictPeriods_Gamma0 17:2 unsolved goals on Mathlib 56a00585): proof-body repair of that theorem only, registered below.
 # R5 (after CI run 47628577358: HurwitzL8b summable_E rw [this] pattern mismatch at 157:6): form-independent proof tail, registered below.
 # Proof-body change register (R2, after CI run 47616332084: HurwitzTheta, EulerP2J failed on Mathlib 56a00585). Only these exact edits are allowed;
@@ -27,6 +29,9 @@ REG = {
  "euler/lean/EulerLean/ED/HurwitzL8b.lean": [('  have key : ∀ u : Lam 1,\n      cexp (2 * π * I * τ * ∑ i, ((((lamEquiv (p := 1) one_ne_zero u).1 i : ℝ)) : ℂ) ^ 2) = E τ u.1 := by\n    intro u\n    have e : ∀ i, ((((lamEquiv (p := 1) one_ne_zero u).1 i : ℝ)) : ℂ) = ((u.1 i : ℤ) : ℂ) / 2 := by\n      intro i\n      have e0 : (lamEquiv (p := 1) one_ne_zero u).1 i = ((u.1 i : ℤ) : ℝ) / (2 * ((1 : ℕ) : ℝ) ^ 2) := by\n        first\n          | rfl\n          | simp only [lamEquiv, Equiv.ofBijective_apply]\n      rw [e0]\n      first\n        | (push_cast; ring)\n        | (push_cast; field_simp; done)\n        | (push_cast; field_simp; ring)\n    have hs : ∑ i, ((((lamEquiv (p := 1) one_ne_zero u).1 i : ℝ)) : ℂ) ^ 2\n        = (∑ i, ((u.1 i : ℤ) : ℂ) ^ 2) / 4 := by\n      rw [Finset.sum_div]\n      refine Finset.sum_congr rfl fun i _ => ?_\n      rw [e i]; ring\n    have hc : (((∑ i, u.1 i ^ 2 : ℤ)) : ℂ) = ∑ i, ((u.1 i : ℤ) : ℂ) ^ 2 := by\n      first\n        | (push_cast; done)\n        | (push_cast; rfl)\n        | simp\n    unfold E\n    first\n      | (rw [hs, hc]; congr 1; ring)\n      | (rw [hs]; congr 1; push_cast; ring)\n      | (congr 1; rw [hs]; push_cast; ring)\n  refine h.congr fun u => ?_\n  first\n    | exact key u\n    | (simp only [Function.comp]; exact key u)\n', '  refine h.congr fun u => ?_\n  unfold E\n  simp only [Function.comp, lamEquiv, Equiv.ofBijective_apply]\n  congr 1\n  push_cast\n  have : ∑ x, ((((u.1 x : ℤ) : ℂ)) / (2 * 1 ^ 2)) ^ 2 = (∑ x, ((u.1 x : ℤ) : ℂ) ^ 2) / 4 := by\n    rw [Finset.sum_div]; refine Finset.sum_congr rfl fun i _ => ?_; ring\n  rw [this]; ring\n')],
  "euler/lean/EulerLean/ED/HurwitzL8d.lean": [('  · refine Units.ext (Matrix.ext fun i j => ?_)\n    have key : ((Matrix.SpecialLinearGroup.mapGL ℝ ModularGroup.T :\n          Matrix.GeneralLinearGroup (Fin 2) ℝ) : Matrix (Fin 2) (Fin 2) ℝ) i j\n        = (((↑ModularGroup.T : Matrix (Fin 2) (Fin 2) ℤ) i j : ℤ) : ℝ) := by\n      first\n        | rfl\n        | (rw [Matrix.SpecialLinearGroup.mapGL_coe_matrix]; rfl)\n        | simp only [Matrix.SpecialLinearGroup.mapGL_coe_matrix, Matrix.SpecialLinearGroup.map_apply_coe,\n            RingHom.mapMatrix_apply, Matrix.map_apply, eq_intCast, algebraMap_int_eq]\n        | simp [Matrix.SpecialLinearGroup.mapGL_coe_matrix, Matrix.SpecialLinearGroup.map_apply_coe]\n        | simp [Matrix.SpecialLinearGroup.mapGL]\n    rw [key]\n    fin_cases i <;> fin_cases j <;> first\n      | simp [ModularGroup.coe_T]\n      | norm_num [ModularGroup.coe_T]\n      | simp [ModularGroup.T]\n', '  · ext i j\n    fin_cases i <;> fin_cases j <;> simp [ModularGroup.T, Matrix.SpecialLinearGroup.mapGL]\n')],
 }
+REN = {p: [("EulerLean.Hurwitz.phiSh", "phiSh")] for p in (
+ "euler/lean/EulerLean/ED/HurwitzTwo.lean", "euler/lean/EulerLean/ED/HurwitzIso.lean",
+ "euler/lean/EulerLean/ED/HurwitzIso2.lean", "euler/lean/EulerLean/ED/HurwitzL8a.lean")}
 fail = []
 diff = [l.split("\t") for l in sh("git", "diff", "--name-status", BASE, "HEAD").splitlines()]
 rec = {}
@@ -49,6 +54,9 @@ for p in sorted(added):
         txt = data.decode()
         for new, old in REG.get(p, []):
             if txt.count(new) != 1: fail.append("registered edit missing/duplicated in " + p)
+            txt = txt.replace(new, old)
+        for new, old in REN.get(p, []):
+            if txt.count(new) < 1: fail.append("registered rename missing in " + p)
             txt = txt.replace(new, old)
         if hashlib.sha256(txt.encode()).hexdigest() != rec[p]: fail.append("hash differs from 4.32 source beyond the register: " + p)
     s = re.sub(r"/-.*?-/", "", data.decode(), flags=re.S); s = re.sub(r"--.*", "", s)

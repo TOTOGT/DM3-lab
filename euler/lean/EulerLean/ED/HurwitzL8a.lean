@@ -33,10 +33,10 @@ theorem Edisc_pz (z : Lam 1) (M : Matrix (Fin 2) (Fin 2) (ZMod p))
   set xl := L6.xl p hp2 xsp ysp hxyp
   set yl := L6.yl p hp2 xsp ysp hxyp
   have hd : Edisc p hp2 xl yl (L6.lift_sq p hp2 xsp ysp hxyp) (L6.p_odd' p hp2) (QuotientAddGroup.mk (shOf p z)) =
-      (d2adapt (phiSh (shOf p z)),
+      (d2adapt (EulerLean.Hurwitz.phiSh (shOf p z)),
         hypSplit (Rhom p xl yl (pHom p (L6.p_odd' p hp2) (shOf p z)))) := rfl
   rw [hd]
-  have h1 : phiSh (shOf p z) = 0 := by
+  have h1 : EulerLean.Hurwitz.phiSh (shOf p z) = 0 := by
     have h0 : phi2 z.1 = 0 := (phi2_ker (Lam_le_Sh 1 z.2)).2 z.2
     show phi2 ((p : ℤ) • z.1) = 0
     rw [map_zsmul, h0, smul_zero]
