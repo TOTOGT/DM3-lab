@@ -13,10 +13,24 @@ STD = {"propext", "Classical.choice", "Quot.sound"}
 
 
 def axiom_set(t, name):
-    m = re.search(r"'%s' depends on axioms: \[([^\]]*)\]" % re.escape(name), t)
+    """Require exactly one complete, line-anchored report for a target."""
+    prefix = r"^'" + re.escape(name) + r"' "
+    starts = list(re.finditer(prefix + r"(?:depends on axioms:|does not depend on any axioms)", t, re.M))
+    if len(starts) != 1:
+        return None
+    tail = t[starts[0].start():]
+    if re.match(prefix + r"does not depend on any axioms[ \t]*$", tail):
+        return set()
+    m = re.match(prefix + r"depends on axioms:[ \t\r\n]*\[([^\[\]]*)\][ \t]*$", tail, re.M)
     if not m:
         return None
-    return {a.strip() for a in m.group(1).split(",") if a.strip()}
+    body = m.group(1).strip()
+    if not body:
+        return None
+    names = [a.strip() for a in body.split(",")]
+    if any(not a or re.search(r"\s", a) for a in names) or len(names) != len(set(names)):
+        return None
+    return set(names)
 
 
 def axiom_failures(t, names):
@@ -24,7 +38,7 @@ def axiom_failures(t, names):
     for name in names:
         ax = axiom_set(t, name)
         if ax is None:
-            fail.append("missing axiom report " + name)
+            fail.append("missing, duplicate or malformed axiom report " + name)
         elif not ax <= STD:
             fail.append("extra axioms in %s: %s" % (name, sorted(ax - STD)))
     return fail
