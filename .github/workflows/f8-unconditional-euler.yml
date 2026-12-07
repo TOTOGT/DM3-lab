@@ -1,4 +1,5 @@
 name: "F8 -> L9 -> L10: unconditional Euler composition (staged, checkpointed, isolated)"
+# R6 (after run 47738936061: chain 85 PASS / 1 FAIL HurwitzL8d 17:2 / 3 BLOCKED, final correctly skipped, but the run showed a green status): proof-body repair of one_mem_strictPeriods_Gamma0 in HurwitzL8d only; new final job `verdict` fails the run unless the chain passed 89/89 AND the final composition job succeeded, so an incomplete chain can no longer look like a successful certification. Diagnostic uploads and the strict final-job gate are unchanged.
 # R5b (infrastructure only, no mathematical change; R5 proof repair fa7b77e is untouched): the final job runs only when the chain job proves 89/89 PASS plus the strict F8Join build; it restores the certified L9 checkpoint onto a compressed Btrfs volume (blocks C00-C12 from axiom-rp-cert-btrfs.yml @ f432f33, run 47476476241), with a storage preflight, a disk watchdog, bounded step timeouts and receipts uploaded on failure. L9 is never rebuilt: a reuse probe that is not fully up to date stops the job.
 # R5 (after run 47628577358: chain 84 PASS / 1 FAIL HurwitzL8b 157:6 / 4 BLOCKED; final died restoring the L9 checkpoint: tar 'No space left on device'): one proof-body repair in HurwitzL8b (summable_E); the final job now skips every L9 step unless the chain passed all 89 modules, and the L9 restore is measure-first (BLOCKED_DISK with numbers instead of filling the disk). 84 PASS resume from the module cache.
 # R4 (after run 47626158768: R3 exact-unification timed out at 99:14/77:0): form-independent proof of the same HurwitzCosets identity; 67 PASS resume from the module cache.
@@ -582,3 +583,27 @@ jobs:
           path: receipt/
           if-no-files-found: warn
           retention-days: 90
+  verdict:
+    # R6: the run's overall status is the certification verdict. A skipped final job counts as success for GitHub, so it is judged here explicitly.
+    needs: [preflight, chain, final]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: certification verdict (fails unless 89/89 chain AND final composition passed)
+        env:
+          PREFLIGHT: ${{ needs.preflight.result }}
+          CHAIN: ${{ needs.chain.result }}
+          CHAIN_OK: ${{ needs.chain.outputs.chain_ok }}
+          FINAL: ${{ needs.final.result }}
+        run: |
+          {
+            echo "### Certification verdict"
+            echo "preflight=$PREFLIGHT chain=$CHAIN chain_ok=${CHAIN_OK:-unknown} final=$FINAL"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$PREFLIGHT" = success ] && [ "$CHAIN" = success ] && [ "$CHAIN_OK" = true ] && [ "$FINAL" = success ]; then
+            echo "VERDICT: PASS - 89/89 chain modules, certified L9 restored, F8Final compiled and gated" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "VERDICT: NOT CERTIFIED - the chain did not pass all 89 modules, or the final composition did not run to success. See the chain summary and receipts." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

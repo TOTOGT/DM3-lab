@@ -14,8 +14,22 @@ theorem one_mem_strictPeriods_Gamma0 (N : ℕ) :
   rw [Subgroup.mem_map]
   refine ⟨ModularGroup.T, ?_, ?_⟩
   · rw [Gamma0_mem]; simp [ModularGroup.T]
-  · ext i j
-    fin_cases i <;> fin_cases j <;> simp [ModularGroup.T, Matrix.SpecialLinearGroup.mapGL]
+  · refine Units.ext (Matrix.ext fun i j => ?_)
+    have key : ((Matrix.SpecialLinearGroup.mapGL ℝ ModularGroup.T :
+          Matrix.GeneralLinearGroup (Fin 2) ℝ) : Matrix (Fin 2) (Fin 2) ℝ) i j
+        = (((↑ModularGroup.T : Matrix (Fin 2) (Fin 2) ℤ) i j : ℤ) : ℝ) := by
+      first
+        | rfl
+        | (rw [Matrix.SpecialLinearGroup.mapGL_coe_matrix]; rfl)
+        | simp only [Matrix.SpecialLinearGroup.mapGL_coe_matrix, Matrix.SpecialLinearGroup.map_apply_coe,
+            RingHom.mapMatrix_apply, Matrix.map_apply, eq_intCast, algebraMap_int_eq]
+        | simp [Matrix.SpecialLinearGroup.mapGL_coe_matrix, Matrix.SpecialLinearGroup.map_apply_coe]
+        | simp [Matrix.SpecialLinearGroup.mapGL]
+    rw [key]
+    fin_cases i <;> fin_cases j <;> first
+      | simp [ModularGroup.coe_T]
+      | norm_num [ModularGroup.coe_T]
+      | simp [ModularGroup.T]
 
 
 section coeff
