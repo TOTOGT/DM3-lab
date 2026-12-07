@@ -1,4 +1,5 @@
 name: "F8 -> L9 -> L10: unconditional Euler composition (staged, checkpointed, isolated)"
+# R5b (infrastructure only, no mathematical change; R5 proof repair fa7b77e is untouched): the final job runs only when the chain job proves 89/89 PASS plus the strict F8Join build; it restores the certified L9 checkpoint onto a compressed Btrfs volume (blocks C00-C12 from axiom-rp-cert-btrfs.yml @ f432f33, run 47476476241), with a storage preflight, a disk watchdog, bounded step timeouts and receipts uploaded on failure. L9 is never rebuilt: a reuse probe that is not fully up to date stops the job.
 # R5 (after run 47628577358: chain 84 PASS / 1 FAIL HurwitzL8b 157:6 / 4 BLOCKED; final died restoring the L9 checkpoint: tar 'No space left on device'): one proof-body repair in HurwitzL8b (summable_E); the final job now skips every L9 step unless the chain passed all 89 modules, and the L9 restore is measure-first (BLOCKED_DISK with numbers instead of filling the disk). 84 PASS resume from the module cache.
 # R4 (after run 47626158768: R3 exact-unification timed out at 99:14/77:0): form-independent proof of the same HurwitzCosets identity; 67 PASS resume from the module cache.
 # R3 (after run 47621834706: 67 PASS, 1 FAIL HurwitzCosets 88:66, 21 BLOCKED): one proof-body repair in HurwitzCosets (thetaR_eq_lam); 67 PASS resume from the module cache.
@@ -77,6 +78,7 @@ jobs:
     timeout-minutes: 345
     outputs:
       all_pass: ${{ steps.diag.outputs.all_pass }}
+      chain_ok: ${{ steps.gate.outputs.chain_ok }}
     defaults:
       run:
         working-directory: euler/lean
@@ -144,6 +146,7 @@ jobs:
           path: euler/lean/.ci-module-cache
           key: f8u-v1-${{ runner.os }}-${{ hashFiles('euler/lean/lean-toolchain','euler/lean/lakefile.toml','euler/lean/agents/build_cached.py') }}-${{ steps.plan.outputs.key }}-${{ github.run_id }}
       - name: Strict build of F8Join (final module recompiled) and axiom gate
+        id: strict
         if: steps.diag.outputs.all_pass == 'true'
         run: |
           set -uo pipefail
@@ -192,7 +195,30 @@ jobs:
           name: f8u-euler-oleans
           path: ${{ runner.temp }}/euler-oleans.tar.zst
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 30
+      - name: Chain gate (R5b - chain_ok only if all 89 modules PASS and the strict F8Join build and axiom gate succeeded)
+        id: gate
+        if: always()
+        env:
+          STRICT_OUTCOME: ${{ steps.strict.outcome }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          ok = False
+          try:
+              r = json.load(open(os.environ["RUNNER_TEMP"] + "/f8u-diag.json"))
+              c = r["counts"]
+              print("CHAIN COUNTS", c, "all_pass=", r["all_pass"], "strict_build=", os.environ["STRICT_OUTCOME"])
+              ok = bool(r["all_pass"]) and c.get("PASS") == 89 and not c.get("FAIL") and not c.get("BLOCKED") and os.environ["STRICT_OUTCOME"] == "success"
+              for m in r.get("modules", []):
+                  if m.get("status") == "FAIL":
+                      print("FIRST FAILING MODULE:", m.get("module"))
+                      break
+          except Exception as e:
+              print("chain diagnostic missing:", e)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out: print("chain_ok=" + ("true" if ok else "false"), file=out)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out: print("chain_ok=" + str(ok).lower() + (" - the final job runs" if ok else " - the final job is SKIPPED: no L9 restoration is attempted"), file=out)
+          PYTHON
       - name: Chain verdict
         if: always()
         run: |
@@ -205,38 +231,98 @@ jobs:
               print("CHAIN diagnostic missing:", e)
           PYTHON
   final:
+    # R5b: this job runs ONLY when the chain job proved all 89 modules PASS and the strict F8Join build and axiom gate succeeded.
+    # It restores the certified L9 checkpoint onto a compressed Btrfs volume (the architecture proven in run 47476476241, commit f432f33; blocks C00-C12 carried over
+    # verbatim except where marked R5b), never rebuilds L9 (a reuse probe that is not fully up to date STOPS the job), then compiles F8Final and gates it.
     needs: [preflight, chain]
-    if: always() && needs.preflight.result == 'success'
+    if: needs.preflight.result == 'success' && needs.chain.outputs.chain_ok == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 345
+    timeout-minutes: 120
     env:
       GH_TOKEN: ${{ github.token }}
-      CHAIN_ALL_PASS: ${{ needs.chain.outputs.all_pass }}
+      CHAIN_ALL_PASS: ${{ needs.chain.outputs.chain_ok }}
+      ZL: "1"                      # btrfs compress-force=zstd:1 (as in the certified restore run)
+      MAX_OOD: "0"                 # R5b: no out-of-date L9 target is tolerated (no rebuild of L9 without separate authorization)
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: C00 helpers and helper self-tests (mandatory)
+        if: env.CHAIN_ALL_PASS == 'true'
+        run: |
+          mkdir -p out rep; : > rep/milestones.tsv; : > rep/measured.env; : > rep/df-points.tsv; : > rep/phases.tsv; : > rep/monitor.tsv
+          cat > /tmp/l9lib.sh <<'LIB'
+          ms() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$GITHUB_WORKSPACE/rep/milestones.tsv"; echo "MILESTONE $1 $2 $3"; }
+          E()  { echo "$1=$2" >> "$GITHUB_WORKSPACE/rep/measured.env"; }
+          ph() { printf '%s\t%s\n' "$(date +%s)" "$1" >> "$GITHUB_WORKSPACE/rep/phases.tsv"; }
+          pt() { read -r S U A < <(df -B1 --output=size,used,avail / | tail -1); printf '%s\t%s\t%s\t%s\n' "$1" "$S" "$U" "$A" >> "$GITHUB_WORKSPACE/rep/df-points.tsv"; echo "DF-POINT $1 size=$S used=$U avail=$A"; }
+          LIB
+          . /tmp/l9lib.sh; pt P0-start
+          python3 -I .github/l9/tests/test_l9.py T.test_digest T.test_empty_tar T.test_verify T.test_verify_failures > rep/00-selftest-diag.txt 2>&1 || { tail -30 rep/00-selftest-diag.txt; ms C00 FAIL "diagnostic-helper self-test failed"; exit 1; }
+          python3 -I .github/l9/tests/test_cert.py > rep/00-selftest-cert.txt 2>&1 || { tail -30 rep/00-selftest-cert.txt; ms C00 FAIL "cert-helper self-test failed"; exit 1; }
+          { bash .github/l9/tests/test_guard.sh && bash .github/l9/tests/test_guard_session.sh; } > rep/00-selftest-guard.txt 2>&1 || { cat rep/00-selftest-guard.txt; ms C00 FAIL "process-group or session self-test failed"; exit 1; }
+          tail -n 3 rep/00-selftest-diag.txt rep/00-selftest-cert.txt; cat rep/00-selftest-guard.txt
+          ms C00 PASS "helper, parser and process-group self-tests passed"
       - name: free disk, then swap
         if: env.CHAIN_ALL_PASS == 'true'
         run: |
+          . /tmp/l9lib.sh
           df -BG / | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
           sudo rm -rf /opt/hostedtoolcache/Python /opt/hostedtoolcache/Ruby /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /usr/local/share/boost /usr/share/miniconda /usr/lib/jvm /opt/microsoft /opt/az || true
           sudo docker system prune -af >/dev/null 2>&1 || true
           sudo apt-get clean || true
-          sudo mkdir -p /mnt/l9alt && sudo chown "$(id -u):$(id -g)" /mnt/l9alt || true
-          df -BG / /mnt 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY"
+          df -BG / | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"
           AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
           if [ "$AVAIL" -ge 40 ]; then SW=4; else SW=0; fi
           sudo swapoff -a || true; sudo rm -f /swapfile /mnt/swapfile
           if [ "$SW" -gt 0 ]; then sudo fallocate -l ${SW}G /l9swap.img && sudo chmod 600 /l9swap.img && sudo mkswap /l9swap.img && sudo swapon /l9swap.img; fi
-          free -g; df -BG / | tail -1
+          free -g; df -BG / | tail -1; pt P1-after-cleanup
+      - name: C01 disk monitor and watchdog (session and process-group kill, 1 s poll, reserve is set per heavy step)
+        if: env.CHAIN_ALL_PASS == 'true'
+        run: |
+          . /tmp/l9lib.sh
+          cat > mon.sh <<'MON'
+          #!/bin/bash
+          i=0
+          while true; do
+            read -r U A < <(df -B1 --output=used,avail / | tail -1)
+            if [ -f /tmp/l9-guard-pgid ]; then
+              MIN=$(cat /tmp/l9-guard-min 2>/dev/null || echo 8589934592)
+              if [ "$A" -lt "$MIN" ]; then
+                PG=$(cat /tmp/l9-guard-pgid)
+                echo "$(date +%s) WATCHDOG: root avail $A < reserve $MIN; killing session/process group $PG" >> rep/WATCHDOG-TRIPPED.txt
+                pkill -TERM -s "$PG" 2>/dev/null; kill -TERM -- -"$PG" 2>/dev/null; sleep 2; pkill -KILL -s "$PG" 2>/dev/null; kill -KILL -- -"$PG" 2>/dev/null; rm -f /tmp/l9-guard-pgid
+              fi
+            fi
+            if [ $((i % 5)) -eq 0 ]; then
+              IMG=0; [ -f /l9vol.img ] && IMG=$(( $(stat -c %b /l9vol.img) * 512 ))
+              read -r MU MA < <(free -m | awk '/^Mem/{print $3, $7}'); SU=$(free -m | awk '/^Swap/{print $3}')
+              printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$U" "$A" "$IMG" "$MU" "$MA" "$SU" >> rep/monitor.tsv
+            fi
+            i=$((i+1)); sleep 1
+          done
+          MON
+          chmod +x mon.sh; RUNNER_TRACKING_ID="" setsid nohup ./mon.sh >/dev/null 2>&1 &
+          sleep 3
+          if test -s rep/monitor.tsv; then echo "WATCHDOG=yes" >> "$GITHUB_ENV"; ms C01 PASS "monitor and watchdog running"; else ms C01 FAIL "monitor not running: no heavy step may start"; exit 1; fi
+          ph start
       - name: elan and zstd
         if: env.CHAIN_ALL_PASS == 'true'
         run: |
           sudo apt-get install -y zstd >/dev/null 2>&1 || true
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: C02 btrfs and tools (mandatory - a volume that cannot be created stops the run before any download)
+        if: env.CHAIN_ALL_PASS == 'true'
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail
+          sudo apt-get install -y btrfs-progs >/dev/null 2>&1 || true
+          sudo modprobe btrfs 2>&1 || true
+          { grep -w btrfs /proc/filesystems && echo kernel-btrfs=yes || echo kernel-btrfs=no; for t in mkfs.btrfs zstd jq unzip findmnt; do command -v $t || echo "absent: $t"; done; uname -r; } > rep/02-tools.txt 2>&1
+          cat rep/02-tools.txt
+          if grep -qw btrfs /proc/filesystems && command -v mkfs.btrfs >/dev/null && command -v zstd >/dev/null && command -v jq >/dev/null && command -v unzip >/dev/null && command -v findmnt >/dev/null; then ms C02 PASS "kernel btrfs, mkfs.btrfs, zstd, jq, unzip, findmnt present"; else ms C02 FAIL "required tool or kernel btrfs absent"; echo "RP_STATUS=BLOCKED_NO_BTRFS" >> "$GITHUB_ENV"; exit 1; fi
+          pt P2-after-tools
       - name: L9 compatibility key (identical computation to the certified staged workflow)
         if: env.CHAIN_ALL_PASS == 'true'
         run: |
@@ -245,17 +331,82 @@ jobs:
           KEY=$( { echo "$PINS"; cat rp-cert/lean-toolchain rp-cert/lakefile.lean; [ -f rp-cert/lake-manifest.json ] && cat rp-cert/lake-manifest.json; cat rp-cert/RPCert.lean rp-cert/RPCert/*.lean; } | sha256sum | cut -c1-12)
           echo "L9_KEY=$KEY" >> "$GITHUB_ENV"; echo "$PINS" > rp-cert-pins.txt
           echo "compat key $KEY" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: find and download the newest compatible L9 checkpoint
+      - name: C06 find the newest compatible L9 checkpoint and download it (digest and zip CRC enforced, read-only on GitHub)
         if: env.CHAIN_ALL_PASS == 'true'
-        timeout-minutes: 40
+        timeout-minutes: 25
         run: |
-          set -eo pipefail
-          mkdir -p ckpt
-          id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
-          if [ -z "$id" ]; then echo "BLOCKED: no compatible non-expired L9 checkpoint for key ${L9_KEY}; refusing to cold-start" | tee -a "$GITHUB_STEP_SUMMARY"; echo "RP_STATUS=BLOCKED_NO_CHECKPOINT" >> "$GITHUB_ENV"; exit 1; fi
-          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > ckpt.zip
-          unzip -q ckpt.zip -d ckpt && rm -f ckpt.zip
-          ls -la ckpt; cat ckpt/PROGRESS.txt 2>/dev/null || true
+          . /tmp/l9lib.sh; ph download; set -eo pipefail; mkdir -p ckpt
+          CKPT_ID=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq "[.artifacts[]|select((.name|startswith(\"l9-ckpt-${L9_KEY}-\")) and (.expired|not))]|sort_by(.created_at)|last|.id // empty")
+          if [ -z "$CKPT_ID" ]; then ms C06 FAIL "no compatible non-expired L9 checkpoint for key ${L9_KEY}; refusing to cold-start"; echo "RP_STATUS=BLOCKED_NO_CHECKPOINT" >> "$GITHUB_ENV"; exit 1; fi
+          echo "CKPT_ID=$CKPT_ID" >> "$GITHUB_ENV"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$CKPT_ID" > rep/06-artifact-$CKPT_ID.json || { ms C06 FAIL "metadata for artifact $CKPT_ID unavailable"; exit 1; }
+          jq '{id,name,size_in_bytes,created_at,expires_at,expired,digest}' rep/06-artifact-$CKPT_ID.json | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(jq -r .expired rep/06-artifact-$CKPT_ID.json)" = "false" || { ms C06 FAIL "artifact expired or state unknown"; exit 1; }
+          case "$(jq -r .name rep/06-artifact-$CKPT_ID.json)" in "l9-ckpt-${L9_KEY}-"*) echo "artifact name carries the current compatibility key";; *) ms C06 FAIL "artifact name does not start with l9-ckpt-${L9_KEY}-"; exit 1;; esac
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$CKPT_ID/zip" > ckpt.zip || { ms C06 FAIL "download failed"; exit 1; }
+          set +e; python3 -I .github/l9/l9_diag.py digest ckpt.zip rep/06-artifact-$CKPT_ID.json | tee rep/06-digest.txt; RC=${PIPESTATUS[0]}; set -e
+          case "$RC" in 0) ms C06 PASS "digest matches (recomputed over the downloaded zip bytes)";; 4) ms C06 PARTIAL "API digest unavailable: integrity rests on zip CRC, zstd frames and the structure check";; *) ms C06 FAIL "digest mismatch: stopping"; exit 1;; esac
+          E archive_zip_bytes "$(stat -c %s ckpt.zip)"
+          if unzip -tq ckpt.zip > rep/06-zip-crc.txt 2>&1; then ms C07 PASS "all zip member CRCs verified"; else ms C07 FAIL "zip CRC test failed"; exit 1; fi
+          unzip -q ckpt.zip -d ckpt || { ms C07 FAIL "unzip failed"; exit 1; }
+          rm -f ckpt.zip
+          ls -la ckpt; cat ckpt/COMPAT.txt | tee rep/06-compat.txt; cat ckpt/PROGRESS.txt 2>/dev/null | tee -a rep/06-compat.txt || true
+          ls ckpt/ckpt.tar.zst.part-* > /dev/null || { ms C06 FAIL "artifact contains no archive parts"; exit 1; }
+          E archive_bytes "$(stat -c %s ckpt/ckpt.tar.zst.part-* | awk '{s+=$1} END{print s+0}')"
+          python3 -I .github/l9/l9_diag.py frame "$(ls ckpt/ckpt.tar.zst.part-* | head -1)" | tee rep/06-zstd-frame.txt || { ms C06 FAIL "first part is not a zstd frame"; exit 1; }
+          pt P4-after-download
+      - name: C04 sparse compressed btrfs volume (compression proven active before any data is written)
+        if: env.CHAIN_ALL_PASS == 'true'
+        timeout-minutes: 10
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph mkfs; pt P3-before-image
+          sudo truncate -s 200G /l9vol.img; sudo mkfs.btrfs -q -f /l9vol.img || { ms C04 FAIL "mkfs.btrfs failed"; exit 1; }
+          read -r APP BLK < <(stat -c '%s %b' /l9vol.img); ALLOC=$((BLK * 512))
+          if [ "$ALLOC" -lt 2147483648 ] && [ "$APP" -ge 214748364800 ]; then echo "sparse: apparent $APP B, allocated $ALLOC B"; else ms C04 FAIL "image not sparse (apparent $APP, allocated $ALLOC)"; exit 1; fi
+          sudo mkdir -p /l9vol; sudo mount -o loop,compress-force=zstd:${ZL},noatime /l9vol.img /l9vol || { ms C04 FAIL "mount failed"; exit 1; }
+          sudo chown "$USER" /l9vol
+          grep ' /l9vol ' /proc/mounts | tee rep/04-mount.txt
+          grep -q "compress-force=zstd:${ZL}" rep/04-mount.txt || { ms C04 FAIL "compress option absent from mount"; exit 1; }
+          B0=$(( $(stat -c %b /l9vol.img) * 512 )); dd if=/dev/zero of=/l9vol/zero.bin bs=1M count=512 conv=fsync status=none; sync
+          B1=$(( $(stat -c %b /l9vol.img) * 512 )); rm -f /l9vol/zero.bin; sync
+          if [ $((B1 - B0)) -lt 134217728 ]; then ms C04 PASS "zstd:${ZL} active (512 MiB of zeros grew the image by $((B1 - B0)) B)"; else ms C04 FAIL "no compression effect: $((B1 - B0)) B"; exit 1; fi
+      - name: C05 Lake layout self-test (real pinned Lake on a 2-module throwaway project, restore + bind mount + incremental behaviour)
+        if: env.CHAIN_ALL_PASS == 'true'
+        timeout-minutes: 15
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph layouttest
+          export PATH="$HOME/.elan/bin:$PATH"
+          T=$RUNNER_TEMP/l9probe; rm -rf "$T"; mkdir -p "$T"; cd "$T"
+          printf 'leanprover/lean4:v4.35.0\n' > lean-toolchain
+          printf 'name = "l9probe"\ndefaultTargets = ["B"]\n\n[[lean_lib]]\nname = "A"\n\n[[lean_lib]]\nname = "B"\n' > lakefile.toml
+          printf 'def a : Nat := 1\n' > A.lean; printf 'import A\ndef b : Nat := a + 1\n' > B.lean
+          L=$GITHUB_WORKSPACE/rep/05-layout-selftest.txt; : > "$L"
+          step() { echo "== $1" | tee -a "$L"; }
+          step "1 build from scratch";            lake build > build1.log 2>&1 || { cat build1.log >> "$L"; ms C05 FAIL "probe project did not build"; exit 1; }; tail -3 build1.log | tee -a "$L"
+          test -f .lake/build/lib/lean/A.olean && test -f .lake/build/lib/lean/B.olean || { ms C05 FAIL "probe outputs not at .lake/build/lib/lean"; exit 1; }
+          step "2 restore path exactly as the checkpoint is restored (tar | zstd | unzstd | tar as the runner user) onto the compressed volume"
+          tar -cf - .lake/build | zstd -T0 -3 -q | zstd -d -T0 | tar -x -C /l9vol; test -d /l9vol/.lake/build
+          step "3 replace the workspace directory by a bind mount of the volume directory at the SAME path"
+          rm -rf .lake/build; mkdir -p .lake/build; sudo mount --bind /l9vol/.lake/build .lake/build
+          test "$(findmnt -n -o FSTYPE -T .lake/build)" = btrfs || { ms C05 FAIL "bind mount does not resolve to btrfs"; exit 1; }
+          test "$(realpath .lake/build)" = "$T/.lake/build" || { ms C05 FAIL "path changed by mount (a symlink-like effect)"; exit 1; }
+          step "4 Lake must see the restored+mounted state as up to date (exit 0)"
+          RC=0; lake build --no-build > nb1.log 2>&1 || RC=$?; cat nb1.log >> "$L"; echo "rc=$RC" | tee -a "$L"
+          [ "$RC" = 0 ] || { ms C05 FAIL "restored+mounted state not up to date (rc $RC): the layout does not preserve Lake freshness"; exit 1; }
+          step "5 negative control: an edited source must make Lake report out-of-date (exit 3)"
+          printf '\n-- edited\n' >> B.lean
+          RC=0; lake build --no-build > nb2.log 2>&1 || RC=$?; cat nb2.log >> "$L"; echo "rc=$RC" | tee -a "$L"
+          [ "$RC" = 3 ] || { ms C05 FAIL "negative control gave rc $RC, expected 3: the probe could not detect staleness"; exit 1; }
+          step "6 incremental rebuild through the mount: only B is recompiled, writes land on the volume"
+          MA0=$(stat -c %Y /l9vol/.lake/build/lib/lean/A.olean); MB0=$(stat -c %Y /l9vol/.lake/build/lib/lean/B.olean); sleep 2
+          lake build > build2.log 2>&1 || { cat build2.log >> "$L"; ms C05 FAIL "rebuild through the mount failed"; exit 1; }; cat build2.log >> "$L"
+          MA1=$(stat -c %Y /l9vol/.lake/build/lib/lean/A.olean); MB1=$(stat -c %Y /l9vol/.lake/build/lib/lean/B.olean)
+          echo "A.olean mtime $MA0 -> $MA1; B.olean mtime $MB0 -> $MB1" | tee -a "$L"
+          [ "$MA1" = "$MA0" ] || { ms C05 FAIL "unchanged module A was rebuilt: reuse not working through the layout"; exit 1; }
+          [ "$MB1" -gt "$MB0" ] || { ms C05 FAIL "edited module B did not update on the volume"; exit 1; }
+          RC=0; lake build --no-build > nb3.log 2>&1 || RC=$?; [ "$RC" = 0 ] || { ms C05 FAIL "after rebuild not up to date (rc $RC)"; exit 1; }
+          ms C05 PASS "restore + bind mount preserve Lake freshness; negative control detects staleness; incremental rebuild reuses A, recompiles B, writes through the mount (details in 05-layout-selftest.txt)"
+          cd "$GITHUB_WORKSPACE"; { sudo umount "$T/.lake/build" && rm -rf "$T" /l9vol/.lake; } || echo "self-test cleanup incomplete (harmless: runner-local, discarded with the runner)"
       - name: resolve (checkpoint manifest) and fetch Mathlib cache
         if: env.CHAIN_ALL_PASS == 'true'
         working-directory: rp-cert
@@ -268,30 +419,100 @@ jobs:
           git -C .lake/packages/Stacks rev-parse HEAD | tee ../stacks-commit.txt
           test "$(cat ../rp-commit.txt)" = "$RP_REV"; test "$(cat ../mathlib-commit.txt)" = "$MATHLIB_REV"; test "$(cat ../stacks-commit.txt)" = "$STACKS_REV"
           df -h / | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: restore compiled checkpoint (compatibility verified first)
+      - name: C08 compatibility gate (no checkpoint without COMPAT.txt is restored)
         if: env.CHAIN_ALL_PASS == 'true'
-        timeout-minutes: 90
         run: |
-          set -eo pipefail
-          test -f ckpt/COMPAT.txt
-          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt
-          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt
-          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt
-          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt; done
-          rc=0
-          bash .github/scripts/l9_restore.sh ckpt . /mnt/l9alt "$GITHUB_STEP_SUMMARY" || rc=$?
-          if [ "$rc" -eq 3 ]; then echo "RP_STATUS=BLOCKED_DISK" >> "$GITHUB_ENV"; fi
-          df -h / /mnt/l9alt 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY"
-          exit "$rc"
-      - name: build RPCert (no-op when the checkpoint is complete) and receipt of the certified theorem
+          . /tmp/l9lib.sh; set -eo pipefail; ph compat
+          test -f ckpt/COMPAT.txt || { ms C08 FAIL "checkpoint has no COMPAT.txt: refusing to restore"; exit 1; }
+          grep -qx "key=${L9_KEY}" ckpt/COMPAT.txt || { ms C08 FAIL "key mismatch"; cat ckpt/COMPAT.txt; exit 1; }
+          grep -qx "pins=$(cat rp-cert-pins.txt)" ckpt/COMPAT.txt || { ms C08 FAIL "pin mismatch"; exit 1; }
+          grep -qx "manifest=$(sha256sum rp-cert/lake-manifest.json | cut -c1-64)" ckpt/COMPAT.txt || { ms C08 FAIL "manifest hash mismatch"; exit 1; }
+          for pk in RamanujanPetersson mathlib Stacks; do grep -qx "$pk=$(git -C rp-cert/.lake/packages/$pk rev-parse HEAD)" ckpt/COMPAT.txt || { ms C08 FAIL "source revision mismatch for $pk"; exit 1; }; done
+          ms C08 PASS "key, pins, manifest hash and three source revisions verified before restore"
+      - name: C08b storage preflight (R5b - logical size measured from the archive listing, physical need estimated, nothing is extracted unless it provably fits)
+        if: env.CHAIN_ALL_PASS == 'true'
+        timeout-minutes: 20
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph preflight
+          PARTS_B=$(stat -c %s ckpt/ckpt.tar.zst.part-* | awk '{s+=$1} END{print s+0}')
+          read -r NFILES LOGICAL < <(cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -tvf - | awk '{ if (substr($1,1,1)=="-") { n++; s+=$3 } } END { printf "%d %d\n", n, s }')
+          [ "${NFILES:-0}" -gt 0 ] && [ "${LOGICAL:-0}" -gt 0 ] || { ms C08b FAIL "archive listing empty or failed (files=${NFILES:-0}, logical=${LOGICAL:-0}): refusing to extract"; echo "RP_STATUS=BLOCKED_LISTING" >> "$GITHUB_ENV"; exit 3; }
+          read -r ROOT_SIZE ROOT_USED ROOT_AVAIL < <(df -B1 --output=size,used,avail / | tail -1)
+          VOLCAP=214748364800; RATIO_FLOOR=6; RESERVE=8589934592
+          EST_PHYS=$(( LOGICAL / RATIO_FLOOR ))
+          NEED=$(( EST_PHYS + RESERVE ))
+          E archive_logical_bytes "$LOGICAL"; E archive_files "$NFILES"; E archive_parts_bytes "$PARTS_B"; E preflight_est_physical_bytes "$EST_PHYS"; E preflight_root_avail_bytes "$ROOT_AVAIL"
+          {
+            echo "### C08b storage preflight"
+            echo "| quantity | bytes | note |"; echo "|---|---|---|"
+            echo "| compressed parts (on root, deleted after the layout is verified) | $PARTS_B | measured |"
+            echo "| logical (sum of regular-file sizes in the archive) | $LOGICAL | measured from the archive listing, $NFILES files |"
+            echo "| volume capacity (sparse image) | $VOLCAP | logical must stay under 90 percent |"
+            echo "| estimated physical on the volume at ratio floor ${RATIO_FLOOR}x | $EST_PHYS | ESTIMATE (the certified restore measured 8.63x) |"
+            echo "| watchdog reserve | $RESERVE | |"
+            echo "| root free now | $ROOT_AVAIL | measured |"
+            echo "| required (estimate + reserve) | $NEED | |"
+          } | tee rep/08b-preflight.md -a "$GITHUB_STEP_SUMMARY"
+          if [ "$LOGICAL" -ge $(( VOLCAP / 10 * 9 )) ]; then ms C08b FAIL "logical size $LOGICAL B exceeds 90 percent of the volume"; echo "RP_STATUS=BLOCKED_DISK" >> "$GITHUB_ENV"; exit 3; fi
+          if [ "$ROOT_AVAIL" -lt "$NEED" ]; then ms C08b FAIL "root free $ROOT_AVAIL B < required $NEED B: nothing extracted"; echo "RP_STATUS=BLOCKED_DISK" >> "$GITHUB_ENV"; exit 3; fi
+          ms C08b PASS "fits: logical $LOGICAL B, estimated physical $EST_PHYS B, root free $ROOT_AVAIL B"
+          pt P4b-after-preflight
+      - name: C09 guarded extraction onto the compressed volume, then C10 integrity (archive parts are retained until the layout is verified)
+        if: env.CHAIN_ALL_PASS == 'true'
+        timeout-minutes: 45
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph extract
+          echo 8589934592 > /tmp/l9-guard-min; rm -f rep/WATCHDOG-TRIPPED.txt
+          ( while true; do sleep 30; echo "STORAGE $(date +%T) root_avail=$(df -B1 --output=avail / | tail -1 | tr -d ' ') image_physical=$(( $(stat -c %b /l9vol.img) * 512 ))"; done ) & TICK=$!
+          setsid bash -c 'set -o pipefail; cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | tar -x -C /l9vol' 2> rep/09-extract-stderr.txt & P=$!
+          sleep 1; { ps -o pgid= -p $P | tr -d ' ' > /tmp/l9-guard-pgid; } || true
+          set +e; wait $P; RC=$?; set -e; kill $TICK 2>/dev/null || true; rm -f /tmp/l9-guard-pgid; sync; ph extracted
+          if [ -s rep/WATCHDOG-TRIPPED.txt ]; then ms C09 FAIL "WATCHDOG stopped extraction: $(cat rep/WATCHDOG-TRIPPED.txt)"; echo "RP_STATUS=FAIL_EXTRACT_WATCHDOG" >> "$GITHUB_ENV"; exit 1; fi
+          [ "$RC" = 0 ] || { ms C09 FAIL "extraction exit $RC (see 09-extract-stderr.txt)"; tail -5 rep/09-extract-stderr.txt; echo "RP_STATUS=FAIL_EXTRACT" >> "$GITHUB_ENV"; exit 1; }
+          PHY=$(( $(stat -c %b /l9vol.img) * 512 )); LB=$(du -sB1 --apparent-size /l9vol | cut -f1); E vol_logical_bytes "$LB"; E vol_physical_bytes "$PHY"
+          pt P5-after-extract; ms C09 PASS "extracted; logical $LB B on $PHY B physical (ratio $(awk -v a=$LB -v b=$PHY 'BEGIN{printf "%.2f", a/b}'))"
+          ph integrity
+          cat ckpt/ckpt.tar.zst.part-* | zstd -t - > rep/10-zstd-test.txt 2>&1 || { ms C10 FAIL "zstd stream test failed"; exit 1; }
+          cat ckpt/ckpt.tar.zst.part-* | zstd -d -T0 | python3 -I .github/l9/l9_diag.py tarmeta rep/10-tar-meta.jsonl | tee rep/10-tarmeta.txt || { ms C10 FAIL "tar metadata pass failed"; exit 1; }
+          python3 -I .github/l9/l9_diag.py verify rep/10-tar-meta.jsonl /l9vol rep/10-structure.txt || { ms C10 FAIL "structure check failed (see 10-structure.txt)"; exit 1; }
+          ms C10 PASS "zstd frames decode; every archive entry matches the extracted tree (type, size, links, no extras); .olean magic checked"
+      - name: C11 bind mounts at the ORIGINAL Lake paths (mount points must hold no files, write-through proven, then the retained archive parts are released)
+        if: env.CHAIN_ALL_PASS == 'true'
+        run: |
+          . /tmp/l9lib.sh; set -eo pipefail; ph mounts
+          : > rep/11-mounts.txt
+          for rel in rp-cert/.lake/build rp-cert/.lake/packages/Stacks/.lake/build rp-cert/.lake/packages/RamanujanPetersson/.lake/build; do
+            src="/l9vol/$rel"; dst="$GITHUB_WORKSPACE/$rel"
+            mkdir -p "$src"
+            [ ! -L "$dst" ] || { ms C11 FAIL "$rel is a symlink: refusing"; exit 1; }
+            if [ -e "$dst" ]; then [ -d "$dst" ] && [ -z "$(find "$dst" ! -type d -print -quit)" ] || { ms C11 FAIL "$rel contains files: refusing to mount over (and hide) them"; exit 1; }; else mkdir -p "$dst"; fi
+            sudo mount --bind "$src" "$dst"
+            [ "$(findmnt -n -o FSTYPE -T "$dst")" = btrfs ] || { ms C11 FAIL "$rel does not resolve to btrfs"; exit 1; }
+            [ "$(stat -c %d "$src")" = "$(stat -c %d "$dst")" ] || { ms C11 FAIL "$rel device id differs from the volume"; exit 1; }
+            [ "$(realpath "$dst")" = "$dst" ] || { ms C11 FAIL "$rel path changed by mounting"; exit 1; }
+            touch "$dst/.l9-mount-test" && [ -e "$src/.l9-mount-test" ] && rm -f "$dst/.l9-mount-test" && [ ! -e "$src/.l9-mount-test" ] || { ms C11 FAIL "$rel is not write-through"; exit 1; }
+            echo "$rel -> $src ($(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$dst"))" | tee -a rep/11-mounts.txt
+          done
+          [ -d rp-cert/.lake/packages/Stacks/.lake/build/lib ] || { ms C11 FAIL "restored Stacks build tree not visible at its Lake path"; exit 1; }
+          [ -d rp-cert/.lake/packages/RamanujanPetersson/.lake/build/lib ] || { ms C11 FAIL "restored RamanujanPetersson build tree not visible at its Lake path"; exit 1; }
+          ms C11 PASS "three build directories bind-mounted from the compressed volume at their original paths (rep/11-mounts.txt)"
+          rm -f ckpt/ckpt.tar.zst.part-*; pt P6-after-mounts
+      - name: C12 reuse probe (R5b - strict - lake build --no-build must report EVERY target up to date; anything else stops here, L9 is never rebuilt)
         if: env.CHAIN_ALL_PASS == 'true'
         working-directory: rp-cert
+        timeout-minutes: 15
         run: |
-          set -uo pipefail
-          timeout -k 120 7200 lake build RPCert.SinglePrime RPCert.Axioms > ../rp-build.log 2>&1; rc=$?
-          echo "rp_build_rc=$rc" | tee -a "$GITHUB_STEP_SUMMARY"; tail -5 ../rp-build.log
-          [ "$rc" -eq 0 ] || { echo "RP_STATUS=FAIL_BUILD" >> "$GITHUB_ENV"; exit "$rc"; }
-          echo "RP_STATUS=PASS" >> "$GITHUB_ENV"
+          . /tmp/l9lib.sh; set -o pipefail; ph probe
+          RC=0; timeout -k 60 600 lake build RPCert.SinglePrime RPCert.Axioms --no-build --no-ansi > ../rep/12-probe.log 2>&1 || RC=$?
+          tail -5 ../rep/12-probe.log; echo "probe rc=$RC"
+          python3 -I ../.github/l9/l9_cert.py lakecheck ../rep/12-probe.log "$RC" ../rep/12-probe.env
+          python3 -I ../.github/l9/l9_cert.py probegate ../rep/12-probe.env "$MAX_OOD" | tee ../rep/12-probegate.txt || true
+          if grep -q '^PROBE: every target is up to date' ../rep/12-probegate.txt; then
+            ms C12 PASS "$(head -1 ../rep/12-probegate.txt)"; echo "RP_STATUS=PASS" >> "$GITHUB_ENV"
+          else
+            ms C12 FAIL "reuse not fully established: $(head -1 ../rep/12-probegate.txt)"; echo "RP_STATUS=FAIL_REUSE_NOT_ESTABLISHED" >> "$GITHUB_ENV"; cat ../rep/12-probe.env; exit 1
+          fi
+          pt P7-after-probe
       - name: download Euler/F8 module oleans from the chain job
         if: env.CHAIN_ALL_PASS == 'true'
         uses: actions/download-artifact@v4
@@ -308,14 +529,18 @@ jobs:
       - name: Compile F8Final afresh and gate (certified theorem imported, not assumed)
         if: env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS'
         working-directory: rp-cert
+        timeout-minutes: 45
         run: |
           set -uo pipefail
           mkdir -p ../f8-out
+          if grep -nE '^[[:space:]]*axiom[[:space:]]|\bsorry\b' ../f8-final/F8Final.lean; then echo "F8Final.lean contains an axiom declaration or sorry"; exit 1; fi
           LP="$(lake env printenv LEAN_PATH):$GITHUB_WORKSPACE/euler-oleans"
           cp ../f8-final/F8Final.lean ../f8-out/F8Final.lean
           lake env env LEAN_PATH="$LP" lean -o ../f8-out/F8Final.olean ../f8-out/F8Final.lean > ../f8-out/F8Final.out 2>&1; rc=$?
           echo "f8final_rc=$rc" | tee -a "$GITHUB_STEP_SUMMARY"
           cat ../f8-out/F8Final.out
+          { echo "### F8Final exact statement and axiom reports (verbatim from the compiler)"; echo '```'; cat ../f8-out/F8Final.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$rc" -eq 0 ] || { echo "RP_STATUS=FAIL_F8FINAL" >> "$GITHUB_ENV"; exit "$rc"; }
           python3 - <<'PYTHON'
           import re, sys
           t = open("../f8-out/F8Final.out").read()
@@ -334,17 +559,21 @@ jobs:
           print("F8FINAL GATE", "PASS" if not fail else "FAIL", fail)
           sys.exit(1 if fail else 0)
           PYTHON
-      - name: classification receipt
+      - name: classification receipt, storage summary and diagnostics (always)
         if: always()
         run: |
-          mkdir -p receipt
+          mkdir -p receipt/rep
           {
-            echo "chain_all_pass=${CHAIN_ALL_PASS:-unknown}"
+            echo "chain_ok=${CHAIN_ALL_PASS:-unknown}"
             echo "rp_status=${RP_STATUS:-unknown}"
+            echo "l9_ckpt_id=${CKPT_ID:-none}"
             echo "f8final_log_present=$([ -f f8-out/F8Final.out ] && echo yes || echo no)"
           } | tee receipt/classification.txt -a "$GITHUB_STEP_SUMMARY"
+          if [ -f rep/df-points.tsv ]; then { echo "### storage points (phase, size, used, avail bytes)"; echo '```'; cat rep/df-points.tsv; echo '```'; echo '```'; cat rep/measured.env 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
+          [ -f rep/monitor.tsv ] && tail -n 20 rep/monitor.tsv > receipt/rep/monitor-tail.tsv || true
+          cp rep/*.txt rep/*.md rep/*.tsv rep/*.env rep/*.json rep/*.log rep/*.jsonl receipt/rep/ 2>/dev/null || true
           sha256sum f8-final/F8Final.lean rp-cert/RPCert/SinglePrime.lean rp-cert/lake-manifest.json 2>/dev/null | tee receipt/sha256.txt
-          cp rp-commit.txt mathlib-commit.txt stacks-commit.txt rp-build.log receipt/ 2>/dev/null || true
+          cp rp-commit.txt mathlib-commit.txt stacks-commit.txt receipt/ 2>/dev/null || true
           cp f8-out/*.out receipt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
@@ -352,3 +581,4 @@ jobs:
           name: f8u-final-receipt
           path: receipt/
           if-no-files-found: warn
+          retention-days: 90
