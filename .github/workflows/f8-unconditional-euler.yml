@@ -528,41 +528,8 @@ jobs:
           mkdir -p euler-oleans && tar --zstd -xf euler-oleans-dl/euler-oleans.tar.zst -C euler-oleans
           ls euler-oleans/*.olean | wc -l
           test -f euler-oleans/F8Join.olean; test -f euler-oleans/HurwitzL8g.olean; test -f euler-oleans/EDd6.olean
-      - name: R8 declaration-name collision inventory (diagnostic only, never fails the job; lists EVERY clash, not just the first one Lean reports)
-        if: env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS'
-        working-directory: rp-cert
-        timeout-minutes: 25
-        continue-on-error: true   # a timeout or failure here must never block the F8Final compile
-        run: |
-          set +e   # diagnostic: no outcome of this step may stop the F8Final compile below
-          set -uo pipefail
-          mkdir -p ../f8-out ../inventory
-          cp ../.github/scripts/decl_inventory.lean ../f8-out/decl_inventory.lean
-          LP="$(lake env printenv LEAN_PATH):$GITHUB_WORKSPACE/euler-oleans"
-          ls ../euler-oleans/*.olean | sed 's|.*/||; s|\.olean$||' > ../inventory/euler-modules.txt
-          # Euler side: the transitive imports of the two modules F8Final imports; only the declarations of the Euler modules are listed
-          lake env env LEAN_PATH="$LP" lean --root=../f8-out --run ../f8-out/decl_inventory.lean ../inventory/euler-side.tsv list ../inventory/euler-modules.txt HurwitzL8g EDd6 > ../inventory/euler-side.log 2>&1; echo "euler-side rc=$?" | tee -a "$GITHUB_STEP_SUMMARY"
-          # RP side: the transitive imports of RPCert.SinglePrime; the declarations of StacksFrontier, StacksCore, TauCeti, RamanujanPetersson and RPCert are listed
-          lake env env LEAN_PATH="$LP" lean --root=../f8-out --run ../f8-out/decl_inventory.lean ../inventory/rp-side.tsv prefix StacksFrontier,StacksCore,TauCeti,RamanujanPetersson,RPCert RPCert.SinglePrime > ../inventory/rp-side.log 2>&1; echo "rp-side rc=$?" | tee -a "$GITHUB_STEP_SUMMARY"
-          tail -n 3 ../inventory/euler-side.log ../inventory/rp-side.log
-          if [ -s ../inventory/euler-side.tsv ] && [ -s ../inventory/rp-side.tsv ]; then
-            python3 ../.github/scripts/decl_collisions.py ../inventory/euler-side.tsv ../inventory/rp-side.tsv ../inventory/euler-side.tsv.modules ../inventory/rp-side.tsv.modules ../inventory/collisions.txt > ../inventory/collisions.stdout 2>&1
-            { echo "### R8 declaration-name collision inventory"; echo '```'; head -c 9000 ../inventory/collisions.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "inventory incomplete: see inventory/*.log" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-          # reusable artifact: the RP side is fixed by the certified L9 pins, so it can be compared with any later Euler-side inventory without restoring L9
-          sha256sum ../inventory/rp-side.tsv > ../inventory/rp-side.sha256 2>/dev/null
-          zstd -q -T0 -3 ../inventory/rp-side.tsv -o ../inventory/rp-side.tsv.zst 2>/dev/null && rm -f ../inventory/rp-side.tsv
-          printf 'rp=%s\nmathlib=%s\nstacks=%s\ncompat=a2d4cdfb9e6b\nl9_ckpt_id=%s\n' "$(cat ../rp-commit.txt 2>/dev/null)" "$(cat ../mathlib-commit.txt 2>/dev/null)" "$(cat ../stacks-commit.txt 2>/dev/null)" "${CKPT_ID:-none}" > ../inventory/PINS.txt
-          exit 0
-      - uses: actions/upload-artifact@v4
-        if: always() && env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS'
-        with:
-          name: f8u-decl-inventory
-          path: inventory/
-          if-no-files-found: warn
-          retention-days: 90
+      # R9: the R8 declaration-name collision inventory step (and its f8u-decl-inventory upload) is removed from the execution path.
+      # The scripts .github/scripts/decl_inventory.lean and decl_collisions.py and the run-8 artifact f8u-decl-inventory are preserved for PHAT Lean research.
       - name: Compile F8Final afresh and gate (certified theorem imported, not assumed)
         if: env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS'
         working-directory: rp-cert
@@ -579,24 +546,36 @@ jobs:
           cat ../f8-out/F8Final.out
           { echo "### F8Final exact statement and axiom reports (verbatim from the compiler)"; echo '```'; cat ../f8-out/F8Final.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           [ "$rc" -eq 0 ] || { echo "RP_STATUS=FAIL_F8FINAL" >> "$GITHUB_ENV"; exit "$rc"; }
-          python3 - <<'PYTHON'
-          import re, sys
-          t = open("../f8-out/F8Final.out").read()
-          fail = []
-          if re.search(r"error", t, re.I): fail.append("error text")
-          if re.search(r"(^|[^A-Za-z_])sorry", t): fail.append("sorry text")
-          std = {"propext", "Classical.choice", "Quot.sound"}
-          for name in ("RPCert.singlePrimeRP_certified", "F8Final.singlePrime_adapter", "F8Final.euler_1747_unconditional"):
-              m = re.search(r"'%s' depends on axioms: \[([^\]]*)\]" % re.escape(name), t)
-              if not m: fail.append("missing axiom report " + name); continue
-              ax = {a.strip() for a in m.group(1).split(",") if a.strip()}
-              if not ax <= std: fail.append("extra axioms in %s: %s" % (name, sorted(ax - std)))
-          flat = " ".join(t.split())
-          want = "F8Final.euler_1747_unconditional (n : ℕ) (hn4 : n % 4 = 2) : ∃ a b, Euler1747.EulerGood a ∧ Euler1747.EulerGood b ∧ a + b = n"
-          if want not in flat: fail.append("signature differs from the pinned statement (compare verbatim log)")
-          print("F8FINAL GATE", "PASS" if not fail else "FAIL", fail)
-          sys.exit(1 if fail else 0)
-          PYTHON
+          # R9: error / sorry / theorem-name / three declaration-specific axiom reports / allow-list. The printed signature is NOT compared as text;
+          # the type is asserted by the Lean kernel in the next step (F8Verify).
+          python3 ../.github/scripts/f8u_verify_gate.py final ../f8-out/F8Final.out
+      - name: R9 kernel-checked statement assertion (F8Verify) and negative controls
+        if: env.CHAIN_ALL_PASS == 'true' && env.RP_STATUS == 'PASS' && success()
+        working-directory: rp-cert
+        timeout-minutes: 20
+        run: |
+          set +e
+          set -uo pipefail
+          cp ../f8-final/F8Verify.lean ../f8-final/F8VerifyNegA.lean ../f8-final/F8VerifyNegB.lean ../f8-final/F8VerifyNegC.lean ../f8-out/
+          test -f ../f8-out/F8Final.olean || { echo "F8Final.olean missing"; echo "RP_STATUS=FAIL_F8VERIFY" >> "$GITHUB_ENV"; exit 1; }
+          LP="$(lake env printenv LEAN_PATH):$GITHUB_WORKSPACE/euler-oleans:$GITHUB_WORKSPACE/f8-out"
+          lean_c() { lake env env LEAN_PATH="$LP" lean --root=../f8-out "$1" > "$2" 2>&1; }
+          lean_c ../f8-out/F8Verify.lean ../f8-out/F8Verify.out; rcv=$?
+          lean_c ../f8-out/F8VerifyNegA.lean ../f8-out/F8VerifyNegA.out; rca=$?
+          lean_c ../f8-out/F8VerifyNegB.lean ../f8-out/F8VerifyNegB.out; rcb=$?
+          lean_c ../f8-out/F8VerifyNegC.lean ../f8-out/F8VerifyNegC.out; rcc=$?
+          echo "f8verify_rc=$rcv negA_rc=$rca negB_rc=$rcb negC_rc=$rcc" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "### F8Verify (kernel-checked statement assertion), verbatim"; echo '```'; cat ../f8-out/F8Verify.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat ../f8-out/F8Verify.out
+          fail=0
+          [ "$rcv" -eq 0 ] || { echo "F8Verify did not elaborate: the certified theorem does not have the asserted type"; fail=1; }
+          python3 ../.github/scripts/f8u_verify_gate.py verify ../f8-out/F8Verify.out || fail=1
+          # negative controls: each must be rejected, otherwise the verification harness cannot be trusted
+          { [ "$rca" -ne 0 ] && grep -qi error ../f8-out/F8VerifyNegA.out; } || { echo "NEGATIVE CONTROL A (wrong conclusion) was NOT rejected"; fail=1; }
+          { [ "$rcb" -ne 0 ] && grep -qi error ../f8-out/F8VerifyNegB.out; } || { echo "NEGATIVE CONTROL B (extra hypothesis) was NOT rejected"; fail=1; }
+          if python3 ../.github/scripts/f8u_verify_gate.py axioms ../f8-out/F8VerifyNegC.out F8VerifyNegC.t; then echo "NEGATIVE CONTROL C (unauthorized axiom) was NOT rejected"; fail=1; fi
+          [ "$fail" -eq 0 ] || { echo "RP_STATUS=FAIL_F8VERIFY" >> "$GITHUB_ENV"; exit 1; }
+          echo "F8VERIFY GATE PASS" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: classification receipt, storage summary and diagnostics (always)
         if: always()
         run: |
@@ -610,9 +589,12 @@ jobs:
           if [ -f rep/df-points.tsv ]; then { echo "### storage points (phase, size, used, avail bytes)"; echo '```'; cat rep/df-points.tsv; echo '```'; echo '```'; cat rep/measured.env 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
           [ -f rep/monitor.tsv ] && tail -n 20 rep/monitor.tsv > receipt/rep/monitor-tail.tsv || true
           cp rep/*.txt rep/*.md rep/*.tsv rep/*.env rep/*.json rep/*.log rep/*.jsonl receipt/rep/ 2>/dev/null || true
-          sha256sum f8-final/F8Final.lean rp-cert/RPCert/SinglePrime.lean rp-cert/lake-manifest.json 2>/dev/null | tee receipt/sha256.txt
+          sha256sum f8-final/F8Final.lean f8-final/F8Verify.lean f8-final/F8VerifyNegA.lean f8-final/F8VerifyNegB.lean f8-final/F8VerifyNegC.lean .github/scripts/f8u_verify_gate.py rp-cert/RPCert/SinglePrime.lean rp-cert/lake-manifest.json f8-out/F8Final.olean 2>/dev/null | tee receipt/sha256.txt
+          cp f8-final/F8Final.lean f8-final/F8Verify.lean receipt/ 2>/dev/null || true
+          cp f8-out/F8Final.olean receipt/ 2>/dev/null || true
+          { echo "lean=$(cat rp-cert/lean-toolchain 2>/dev/null)"; echo "rp=$(cat rp-commit.txt 2>/dev/null)"; echo "mathlib=$(cat mathlib-commit.txt 2>/dev/null)"; echo "stacks=$(cat stacks-commit.txt 2>/dev/null)"; echo "compat=a2d4cdfb9e6b"; echo "l9_ckpt_id=${CKPT_ID:-none}"; echo "workflow_sha=$GITHUB_SHA"; } > receipt/PINS.txt
           cp rp-commit.txt mathlib-commit.txt stacks-commit.txt receipt/ 2>/dev/null || true
-          cp f8-out/*.out receipt/ 2>/dev/null || true
+          cp f8-out/*.out receipt/ 2>/dev/null || true   # F8Final.out, F8Verify.out and the negative-control outputs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
