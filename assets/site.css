@@ -209,3 +209,4 @@ dl.facts dd{margin:0;padding:.55rem 0;border-bottom:1px solid var(--rule2)}
 .subnav a[aria-current="page"],.subnav a:hover{color:var(--ink);border-bottom-color:var(--accent)}
 .note-box{border:1px solid var(--rule);background:var(--paper);padding:1rem 1.2rem;font-size:.92rem;color:var(--ink2)}
 @media print{.tier-link{height:1.8rem}.subnav{display:none}}
+.stamp{margin:.9rem 0 0;font-size:.8rem;color:var(--ink3);font-weight:500}.stamp a{color:inherit}

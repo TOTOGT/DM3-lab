@@ -131,8 +131,8 @@ def page(fname, title, desc, body, current=None, kicker_page=None):
       <li><a href="integrity.html">Research integrity ledger</a></li><li><a href="reproducibility.html">Reproducibility</a></li>
       <li><a href="publications.html">Publications and repositories</a></li><li><a href="collaborate.html">Collaboration and contact</a></li><li><a href="archive.html">Archive</a></li></ul></div>
   </div>
-  <div class="legal">dm3-lab is operated by G6 LLC, Newark, NJ. Page last revised {ASOF_ISO}. Text on this site: CC BY-NC-ND 4.0, as the papers; Lean sources and scripts carry the licence stated in their repositories.
-  Written with substantial assistance from Claude (Anthropic) and checked by scripts and the Lean kernel; the principal is responsible for every statement.</div>
+  <div class="legal">dm3-lab is operated by G6 LLC, Newark, NJ. Page last revised {ASOF_ISO}. Written with substantial assistance from Claude (Anthropic) and checked by scripts and the Lean kernel; the principal is responsible for every statement.</div>
+  <p class="stamp">Code: <a href="https://github.com/TOTOGT/DM3-lab/blob/main/LICENSE">MIT</a> · Text: <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/">CC BY-NC-ND 4.0</a> · © 2026 G6 LLC<br>Research author: Pablo Nogueira Grossi.<br>Papers deposited on Zenodo carry the licenses shown on their respective records.</p>
 </div></footer>
 </body>
 </html>
@@ -606,7 +606,7 @@ pub_body = head("Publications and records", "Papers, open-source repositories an
 
 <section class="rule-top" id="repos"><div class="wrap"><div class="sec-head"><p class="kicker">Open source</p><h2>Repositories.</h2></div>
 <ul class="plain narrow">{repo_rows}</ul>
-<p class="small" style="margin-top:1rem">Licences are stated in each repository. Text on this site is CC BY-NC-ND 4.0, as the papers.</p></div></section>
+<p class="small" style="margin-top:1rem">Licences are stated in each repository. Papers deposited on Zenodo carry the licenses shown on their respective records.</p></div></section>
 
 
 """
