@@ -19,7 +19,7 @@ def axiom_set(t, name):
     if len(starts) != 1 or (starts[0].start() != 0 and t[starts[0].start() - 1] != "\n"):
         return None
     tail = t[starts[0].start():]
-    if re.match(prefix + r"does not depend on any axioms[ \t]*$", tail):
+    if re.match(prefix + r"does not depend on any axioms[ \t]*$", tail, re.M):
         return set()
     m = re.match(prefix + r"depends on axioms:[ \t\r\n]*\[([^\[\]]*)\][ \t]*$", tail, re.M)
     if not m:

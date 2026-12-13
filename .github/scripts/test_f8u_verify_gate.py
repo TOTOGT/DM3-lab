@@ -62,6 +62,25 @@ class AxiomReports(unittest.TestCase):
     def test_other_declaration(self):
         self.assertEqual(gate.axiom_set(GOOD+"\n"+BAD.replace(NAME, "Other.target"), NAME), gate.STD)
 
+    def test_no_axioms_followed_by_other_report(self):
+        other = "'Other.target' depends on axioms: [propext]"
+        self.assertEqual(gate.axiom_set(NONE + "\n" + other, NAME), set())
+        self.assertEqual(gate.axiom_set(NONE + "\n" + other, "Other.target"), {"propext"})
+        self.assertFalse(gate.axiom_failures(NONE + "\n" + other, [NAME, "Other.target"]))
+
+    def test_no_axioms_between_other_reports(self):
+        before = "'Before.x' depends on axioms: [propext]"
+        after = "'After.y' does not depend on any axioms"
+        log = "\n".join([before, NONE, after])
+        self.assertEqual(gate.axiom_set(log, NAME), set())
+        self.assertEqual(gate.axiom_set(log, "After.y"), set())
+
+    def test_no_axioms_trailing_junk_still_rejected(self):
+        self.assertIsNone(gate.axiom_set(NONE + " extra\n'Other.target' depends on axioms: [propext]", NAME))
+
+    def test_no_axioms_duplicate_still_rejected(self):
+        self.assertTrue(gate.axiom_failures(NONE + "\n" + NONE, [NAME]))
+
     def test_negative_control(self):
         name = "F8Verify.NegC.t"
         log = GOOD.replace(NAME, name).replace("Quot.sound", "F8Verify.NegC.cheat")
